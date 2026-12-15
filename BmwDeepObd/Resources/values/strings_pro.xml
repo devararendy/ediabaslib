@@ -136,4 +136,6 @@
   <string name="pro_state_no_response">no response</string>
   <string name="pro_translated_on_device">Translated on device</string>
   <string name="pro_report_saved">Report saved: {0}</string>
+  <string name="pro_connect">Connect</string>
+  <string name="pro_connected">● Connected</string>
 </resources>
