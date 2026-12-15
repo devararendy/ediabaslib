@@ -6,6 +6,7 @@ using Android.Content;
 using Android.OS;
 using Android.Views;
 using Android.Widget;
+using AndroidX.AppCompat.App;
 using BmwFileReader;
 
 namespace BmwDeepObd.Pro
@@ -24,6 +25,8 @@ namespace BmwDeepObd.Pro
         private List<VehicleStructsBmw.ServiceInfoData> _infoData;
         private readonly Dictionary<string, List<ProServiceCatalog.ResolvedJob>> _resolved = new Dictionary<string, List<ProServiceCatalog.ResolvedJob>>();
         private bool _loaded;
+        private List<ProIstaFunctions.IstaFunction> _istaFunctions = new List<ProIstaFunctions.IstaFunction>();
+        private readonly HashSet<string> _expandedEcus = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private ProServiceCatalog.Category _category = ProServiceCatalog.Category.All;
         private EditText _search;
         private LinearLayout _chips;
@@ -77,12 +80,16 @@ namespace BmwDeepObd.Pro
         private void LoadDatabase()
         {
             string bmwDir = _settings.BmwDir;
+            VehicleProfile profile = _profile;
+            string language = LocaleUtils.GetCurrentLanguageStatic(false, this);
             Thread thread = new Thread(() =>
             {
                 List<VehicleStructsBmw.ServiceInfoData> infoData = null;
+                List<ProIstaFunctions.IstaFunction> istaFunctions = new List<ProIstaFunctions.IstaFunction>();
                 try
                 {
                     infoData = ProServiceCatalog.GetInfoData(bmwDir);
+                    istaFunctions = ProIstaFunctions.Load(bmwDir, profile, language);
                 }
                 catch (Exception)
                 {
@@ -97,6 +104,7 @@ namespace BmwDeepObd.Pro
                     }
 
                     _infoData = infoData;
+                    _istaFunctions = istaFunctions;
                     _resolved.Clear();
                     foreach (ProServiceCatalog.ServiceFunction function in ProServiceCatalog.Functions)
                     {
@@ -210,17 +218,124 @@ namespace BmwDeepObd.Pro
                 item.Click += (sender, args) => OpenFunction(function, available);
             }
 
-            if (_category == ProServiceCatalog.Category.All && filter.Length == 0)
+            if (_category == ProServiceCatalog.Category.All)
             {
-                View allItem = AddItem(Resource.Drawable.pro_ic_apps, GetString(Resource.String.pro_fn_all_ista), GetString(Resource.String.pro_fn_all_ista_sub), "ISTA", true);
-                allItem.Click += (sender, args) =>
-                {
-                    Intent intent = new Intent();
-                    intent.PutExtra(ExtraOpenXmlTool, true);
-                    SetResult(Android.App.Result.Ok, intent);
-                    Finish();
-                };
+                BuildIstaList(filter);
             }
+        }
+
+        /// <summary>
+        /// All ISTA procedures of the vehicle, grouped by control unit. A group opens on tap, a search opens all matching groups.
+        /// </summary>
+        private void BuildIstaList(string filter)
+        {
+            if (!_loaded)
+            {
+                return;
+            }
+
+            List<ProIstaFunctions.IstaFunction> functions = _istaFunctions
+                .Where(x => filter.Length == 0 ||
+                            x.Title.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            (x.Category?.IndexOf(filter, StringComparison.OrdinalIgnoreCase) ?? -1) >= 0 ||
+                            x.Ecu.Name.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0)
+                .ToList();
+
+            TextView header = new TextView(this, null, 0, Resource.Style.ProLabel)
+            {
+                Text = string.Format(GetString(Resource.String.pro_ista_section), functions.Count)
+            };
+            LinearLayout.LayoutParams headerParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent);
+            headerParams.TopMargin = ProCommon.Dp(this, 22);
+            header.LayoutParameters = headerParams;
+            _list.AddView(header);
+
+            if (functions.Count == 0)
+            {
+                TextView empty = new TextView(this, null, 0, Resource.Style.ProMuted)
+                {
+                    Text = GetString(_istaFunctions.Count == 0 ? UnavailableReason() : Resource.String.pro_ista_no_match)
+                };
+                empty.SetPadding(0, ProCommon.Dp(this, 8), 0, 0);
+                _list.AddView(empty);
+                return;
+            }
+
+            foreach (IGrouping<VehicleProfile.EcuEntry, ProIstaFunctions.IstaFunction> group in functions.GroupBy(x => x.Ecu))
+            {
+                VehicleProfile.EcuEntry ecu = group.Key;
+                bool expanded = filter.Length > 0 || _expandedEcus.Contains(ecu.Sgbd);
+                View groupItem = AddItem(Resource.Drawable.pro_ic_code, ecu.Name,
+                    string.Format(GetString(Resource.String.pro_ista_group_sub), group.Count(), ecu.Sgbd), group.Count().ToString(), true);
+                ImageView chevron = (ImageView)((ViewGroup)groupItem).GetChildAt(((ViewGroup)groupItem).ChildCount - 1);
+                chevron.Rotation = expanded ? 90 : 0;
+                groupItem.Click += (sender, args) =>
+                {
+                    if (!_expandedEcus.Remove(ecu.Sgbd))
+                    {
+                        _expandedEcus.Add(ecu.Sgbd);
+                    }
+
+                    BuildList();
+                };
+
+                if (!expanded)
+                {
+                    continue;
+                }
+
+                foreach (ProIstaFunctions.IstaFunction function in group.OrderBy(x => x.Category ?? string.Empty).ThenBy(x => x.Title))
+                {
+                    View item = AddItem(Resource.Drawable.pro_ic_wrench, function.Title,
+                        string.IsNullOrEmpty(function.Category) ? ecu.Name : function.Category, ecu.Name, true);
+                    ((LinearLayout.LayoutParams)item.LayoutParameters).MarginStart = ProCommon.Dp(this, 16);
+                    item.Click += (sender, args) => OpenIstaFunction(function);
+                }
+            }
+        }
+
+        private void OpenIstaFunction(ProIstaFunctions.IstaFunction function)
+        {
+            if (_settings.Interface == ActivityCommon.InterfaceType.None)
+            {
+                Toast.MakeText(this, Resource.String.pro_comm_no_interface, ToastLength.Long)?.Show();
+                return;
+            }
+
+            new AlertDialog.Builder(this)
+                .SetTitle(function.Title)
+                .SetMessage(string.Format(GetString(Resource.String.pro_ista_open_question), function.Ecu.Name, function.JobList.Count) + "\n\n" +
+                            GetString(Resource.String.xml_tool_service_jobs_warning))
+                .SetPositiveButton(Resource.String.button_yes, (sender, args) => StartEdiabasTool(function))
+                .SetNegativeButton(Resource.String.button_no, (sender, args) => { })
+                .Show();
+        }
+
+        private void StartEdiabasTool(ProIstaFunctions.IstaFunction function)
+        {
+            Intent intent = new Intent(this, typeof(EdiabasToolActivity));
+            intent.PutExtra(EdiabasToolActivity.ExtraInitDir, _settings.EcuDir);
+            intent.PutExtra(EdiabasToolActivity.ExtraAppDataDir, _settings.AppDataDir);
+            if (_settings.Interface == ActivityCommon.InterfaceType.Simulation && !string.IsNullOrEmpty(_settings.SimulationDir))
+            {
+                intent.PutExtra(EdiabasToolActivity.ExtraSimulationDir, _settings.SimulationDir);
+            }
+
+            string configDir = string.IsNullOrEmpty(_settings.ConfigFile) ? null : System.IO.Path.GetDirectoryName(_settings.ConfigFile);
+            if (!string.IsNullOrEmpty(configDir))
+            {
+                intent.PutExtra(EdiabasToolActivity.ExtraConfigDir, configDir);
+            }
+
+            intent.PutExtra(EdiabasToolActivity.ExtraSgbdFile, System.IO.Path.Combine(_settings.EcuDir, function.Sgbd));
+            intent.PutExtra(EdiabasToolActivity.ExtraJobList, function.JobList.ToArray());
+            intent.PutExtra(EdiabasToolActivity.ExtraInterface, (int)_settings.Interface);
+            intent.PutExtra(EdiabasToolActivity.ExtraDeviceName, _settings.DeviceName);
+            intent.PutExtra(EdiabasToolActivity.ExtraDeviceAddress, _settings.DeviceAddress);
+            intent.PutExtra(EdiabasToolActivity.ExtraEnetIp, _settings.EnetIp);
+            intent.PutExtra(EdiabasToolActivity.ExtraElmWifiIp, _settings.ElmWifiIp);
+            intent.PutExtra(EdiabasToolActivity.ExtraDeepObdWifiIp, _settings.DeepObdWifiIp);
+            StartActivity(intent);
         }
 
         private int UnavailableReason()
