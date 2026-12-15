@@ -146,4 +146,8 @@
   <string name="pro_fault_frequency">Frequency</string>
   <string name="pro_fault_log_count">Logistics counter</string>
   <string name="pro_fault_mileage">Mileage</string>
+  <string name="pro_ista_section">All service functions · {0}</string>
+  <string name="pro_ista_group_sub">{0} functions · {1}</string>
+  <string name="pro_ista_no_match">No service function matches the search</string>
+  <string name="pro_ista_open_question">The {1} job(s) of this ISTA procedure are opened for {0} in the EDIABAS tool, where each job is checked and run by you.</string>
 </resources>

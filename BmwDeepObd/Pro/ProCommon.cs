@@ -185,6 +185,7 @@ namespace BmwDeepObd.Pro
         }
 
         public string ConfigFile { get; private set; }
+        public string VehicleFile { get; private set; }
         public string Vin { get; private set; }
         public string Series { get; private set; }
         public string Motor { get; private set; }
@@ -302,6 +303,7 @@ namespace BmwDeepObd.Pro
                     if (!string.IsNullOrEmpty(configDir))
                     {
                         string vehicleFile = Path.Combine(configDir, Path.GetFileNameWithoutExtension(configFile) + DetectVehicleBmw.DataFileExtension);
+                        profile.VehicleFile = vehicleFile;
                         if (File.Exists(vehicleFile))
                         {
                             XDocument document = XDocument.Load(vehicleFile);
