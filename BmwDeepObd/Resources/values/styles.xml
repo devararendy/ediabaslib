@@ -16,6 +16,7 @@
     <item name="android:textColorSecondary">@color/pro_muted</item>
     <item name="android:navigationBarColor">@color/pro_bg</item>
     <item name="actionBarStyle">@style/ProActionBar</item>
+    <item name="homeAsUpIndicator">@drawable/pro_up_indicator</item>
     <item name="actionBarPopupTheme">@style/ProPopup</item>
     <item name="alertDialogTheme">@style/ProAlertDialog</item>
     <item name="dropDownListViewStyle">@style/SpinnerDividerStyle</item>
@@ -50,7 +51,9 @@
   </style>
   <style name="ProActionBarTitle" parent="TextAppearance.AppCompat.Widget.ActionBar.Title">
     <item name="android:textColor">@color/pro_text</item>
-    <item name="android:fontFamily">sans-serif-medium</item>
+    <item name="android:fontFamily">sans-serif</item>
+    <item name="android:textStyle">bold</item>
+    <item name="android:textSize">20sp</item>
   </style>
   <style name="ProPopup" parent="ThemeOverlay.AppCompat.Dark">
     <item name="android:colorBackground">@color/pro_surface</item>
