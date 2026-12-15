@@ -7,11 +7,11 @@
   </style>
   <style name="ProTitle" parent="ProText">
     <item name="android:textSize">22sp</item>
-    <item name="android:fontFamily">sans-serif-medium</item>
+    <item name="android:textStyle">bold</item>
   </style>
   <style name="ProHeading" parent="ProText">
     <item name="android:textSize">17sp</item>
-    <item name="android:fontFamily">sans-serif-medium</item>
+    <item name="android:textStyle">bold</item>
   </style>
   <style name="ProMuted" parent="ProText">
     <item name="android:textColor">@color/pro_muted</item>

@@ -238,6 +238,7 @@ namespace BmwDeepObd
         private readonly ConnectButtonInfo _connectButtonInfo = new ConnectButtonInfo();
         private ImageView _imageBackground;
         private ProHomeController _proHome;
+        private bool _proHomeRequested;
         private HttpClient _httpClient;
         private Thread _errorEvalThread;
         private CustomProgressDialog _downloadProgress;
@@ -315,6 +316,12 @@ namespace BmwDeepObd
             }
 
             SetContentView(Resource.Layout.main);
+            if (SupportActionBar != null)
+            {
+                SupportActionBar.SetDisplayShowHomeEnabled(true);
+                SupportActionBar.SetDisplayUseLogoEnabled(true);
+                SupportActionBar.SetLogo(Resource.Drawable.pro_logo);
+            }
 
             _fragmentStateAdapter = new TabsFragmentStateAdapter(SupportFragmentManager, Lifecycle);
             _viewPager = FindViewById<ViewPager2>(Resource.Id.viewpager);
@@ -949,6 +956,13 @@ namespace BmwDeepObd
 
         public override void OnBackPressedEvent()
         {
+            if (_proHome != null && !_proHome.Visible && IsCommActive())
+            {   // back from the live data pages to the dashboard, communication continues
+                _proHomeRequested = true;
+                UpdateDisplay();
+                return;
+            }
+
             if (!ActivityCommon.DoubleClickForAppExit)
             {
                 _backPressed = false;
@@ -2103,6 +2117,7 @@ namespace BmwDeepObd
 
         protected void ConnectAction(object sender, ConnectActionArgs connectActionArgs, int recursionLevel = 0)
         {
+            _proHomeRequested = false;
             ConnectActionArgs.AutoConnectMode autoConnect = ConnectActionArgs.AutoConnectMode.None;
             if (connectActionArgs != null)
             {
@@ -7317,10 +7332,17 @@ namespace BmwDeepObd
                 return;
             }
 
+            bool commActive = IsCommActive();
+            if (!commActive)
+            {
+                _proHomeRequested = false;
+            }
+
             bool homeVisible = _proHome.Update(new ProHomeController.HomeState
             {
                 Interface = _activityCommon.SelectedInterface,
-                CommActive = IsCommActive(),
+                CommActive = commActive,
+                ShowHome = !commActive || _proHomeRequested,
                 ConfigFile = _instanceData.ConfigFileName,
                 AppDataDir = _instanceData.AppDataPath,
             });
@@ -7387,6 +7409,13 @@ namespace BmwDeepObd
 
         private void ProLiveData()
         {
+            _proHomeRequested = false;
+            if (IsCommActive())
+            {
+                UpdateDisplay();
+                return;
+            }
+
             JobReader jobReader = ActivityCommon.JobReader;
             if (jobReader == null || jobReader.PageList.Count == 0 || string.IsNullOrEmpty(_instanceData.ConfigFileName))
             {
