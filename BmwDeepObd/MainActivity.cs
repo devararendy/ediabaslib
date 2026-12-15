@@ -34,6 +34,7 @@ using AndroidX.ViewPager2.Widget;
 using Base62;
 using BmwDeepObd.Dialogs;
 using BmwDeepObd.FilePicker;
+using BmwDeepObd.Pro;
 using BmwFileReader;
 using EdiabasLib;
 using Google.Android.Material.Tabs;
@@ -87,6 +88,8 @@ namespace BmwDeepObd
             RequestGlobalSettingsCopy,
             RequestEditConfig,
             RequestEditXml,
+            RequestProService,
+            RequestProScan,
         }
 
         private class DownloadInfo
@@ -244,6 +247,7 @@ namespace BmwDeepObd
         protected View _contentView;
         private readonly ConnectButtonInfo _connectButtonInfo = new ConnectButtonInfo();
         private ImageView _imageBackground;
+        private ProHomeController _proHome;
         private HttpClient _httpClient;
         private Thread _errorEvalThread;
         private CustomProgressDialog _downloadProgress;
@@ -413,6 +417,15 @@ namespace BmwDeepObd
 
             _checkAdapter = new CheckAdapter(_activityCommon);
             _imageBackground = FindViewById<ImageView>(Resource.Id.imageBackground);
+            _proHome = new ProHomeController(this, FindViewById(Resource.Id.homeDashboard), new ProHomeController.HomeActions
+            {
+                Diagnose = () => StartProActivity(typeof(ProScanActivity), ActivityRequest.RequestProScan),
+                Service = () => StartProActivity(typeof(ProServiceActivity), ActivityRequest.RequestProService),
+                LiveData = ProLiveData,
+                Coding = ProCoding,
+                Settings = () => StartGlobalSettings(),
+                ChangeVehicle = () => StartXmlTool(),
+            });
 
             StoreLastAppState(ActivityCommon.LastAppState.Init);
 
@@ -763,6 +776,7 @@ namespace BmwDeepObd
             Log.Info(Tag, string.Format("OnResume: {0}", this));
 #endif
             base.OnResume();
+            _proHome?.InvalidateProfile();
 
             if (CheckForegroundService((int)ActivityRequest.RequestServiceBusy))
             {
@@ -1007,6 +1021,18 @@ namespace BmwDeepObd
         {
             switch ((ActivityRequest)requestCode)
             {
+                case ActivityRequest.RequestProService:
+                    if (resultCode == Android.App.Result.Ok && data != null && data.GetBooleanExtra(ProServiceActivity.ExtraOpenXmlTool, false))
+                    {
+                        StartXmlTool();
+                    }
+                    UpdateDisplay();
+                    break;
+
+                case ActivityRequest.RequestProScan:
+                    UpdateDisplay();
+                    break;
+
                 case ActivityRequest.RequestAppStorePermissions:
                     RequestStoragePermissions(true);
                     break;
@@ -4076,6 +4102,7 @@ namespace BmwDeepObd
                 return;
             }
 
+            UpdateProHome();
             JobReader jobReader = ActivityCommon.JobReader;
             long startTime = Stopwatch.GetTimestamp();
             bool dynamicValid = false;
@@ -7983,6 +8010,105 @@ namespace BmwDeepObd
             {
                 // ignored
             }
+        }
+
+        private void UpdateProHome()
+        {
+            if (_proHome == null)
+            {
+                return;
+            }
+
+            bool homeVisible = _proHome.Update(new ProHomeController.HomeState
+            {
+                Interface = _activityCommon.SelectedInterface,
+                CommActive = IsCommActive(),
+                ConfigFile = _instanceData.ConfigFileName,
+                AppDataDir = _instanceData.AppDataPath,
+            });
+
+            JobReader jobReader = ActivityCommon.JobReader;
+            if (homeVisible)
+            {
+                _tabLayout.Visibility = ViewStates.Gone;
+            }
+            else if (jobReader != null && jobReader.PageList.Count > 0)
+            {
+                _tabLayout.Visibility = ViewStates.Visible;
+            }
+        }
+
+        private ProCommon.CommSettings GetProCommSettings()
+        {
+            return new ProCommon.CommSettings
+            {
+                AppDataDir = _instanceData.AppDataPath,
+                EcuDir = _instanceData.EcuPath,
+                BmwDir = _instanceData.BmwPath,
+                ConfigFile = _instanceData.ConfigFileName,
+                SimulationDir = _instanceData.SimulationPath,
+                Interface = _activityCommon.SelectedInterface,
+                DeviceName = _instanceData.DeviceName,
+                DeviceAddress = _instanceData.DeviceAddress,
+                EnetIp = _activityCommon.SelectedEnetIp,
+                ElmWifiIp = _activityCommon.SelectedElmWifiIp,
+                DeepObdWifiIp = _activityCommon.SelectedDeepObdWifiIp,
+            };
+        }
+
+        private void StartProActivity(Type activityType, ActivityRequest request)
+        {
+            try
+            {
+                if (IsCommActive())
+                {
+                    Toast.MakeText(this, Resource.String.pro_disconnect_first, ToastLength.Long)?.Show();
+                    return;
+                }
+
+                if (ActivityCommon.SelectedManufacturer != ActivityCommon.ManufacturerType.Bmw)
+                {
+                    Toast.MakeText(this, Resource.String.pro_bmw_only, ToastLength.Long)?.Show();
+                    return;
+                }
+
+                if (!CheckForEcuFiles())
+                {
+                    return;
+                }
+
+                Intent intent = new Intent(this, activityType);
+                GetProCommSettings().PutExtras(intent);
+                StartActivityForResult(intent, (int)request);
+            }
+            catch (Exception)
+            {
+                // ignored
+            }
+        }
+
+        private void ProLiveData()
+        {
+            JobReader jobReader = ActivityCommon.JobReader;
+            if (jobReader == null || jobReader.PageList.Count == 0 || string.IsNullOrEmpty(_instanceData.ConfigFileName))
+            {
+                StartXmlTool();
+                return;
+            }
+
+            ConnectAction(_connectButtonInfo.Button, new ConnectActionArgs(ConnectActionArgs.ConnectSource.Manual));
+        }
+
+        private void ProCoding()
+        {
+            IMenuItem codingItem = _optionsMenu?.FindItem(Resource.Id.menu_bmw_coding);
+            if (codingItem == null || !codingItem.IsVisible || !codingItem.IsEnabled)
+            {
+                Toast.MakeText(this, Resource.String.pro_coding_unavailable, ToastLength.Long)?.Show();
+                return;
+            }
+
+            OnOptionsItemSelected(codingItem);
         }
 
         private void StartEdiabasTool(bool currentPage = false)
