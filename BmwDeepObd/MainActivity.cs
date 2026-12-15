@@ -249,6 +249,7 @@ namespace BmwDeepObd
         private ImageView _imageBackground;
         private ProHomeController _proHome;
         private bool _proHomeRequested;
+        private bool _proLiveDataPending;
         private HttpClient _httpClient;
         private Thread _errorEvalThread;
         private CustomProgressDialog _downloadProgress;
@@ -2188,7 +2189,7 @@ namespace BmwDeepObd
         protected void ConnectAction(object sender, ConnectActionArgs connectActionArgs, int recursionLevel = 0)
         {
             // stay on the dashboard when connecting from there, only the Live data tile opens the pages
-            _proHomeRequested = _proHome != null && _proHome.Visible;
+            _proHomeRequested = !_proLiveDataPending && _proHome != null && _proHome.Visible;
             ConnectActionArgs.AutoConnectMode autoConnect = ConnectActionArgs.AutoConnectMode.None;
             if (connectActionArgs != null)
             {
@@ -8040,6 +8041,10 @@ namespace BmwDeepObd
             {
                 _proHomeRequested = false;
             }
+            else
+            {
+                _proLiveDataPending = false;
+            }
 
             bool homeVisible = _proHome.Update(new ProHomeController.HomeState
             {
@@ -8126,9 +8131,12 @@ namespace BmwDeepObd
                 return;
             }
 
+            _proLiveDataPending = true;
             ConnectAction(_connectButtonInfo.Button, new ConnectActionArgs(ConnectActionArgs.ConnectSource.Manual));
-            _proHomeRequested = false;
-            UpdateDisplay();
+            if (!IsCommActive())
+            {   // connect was cancelled or is waiting for a dialog
+                UpdateDisplay();
+            }
         }
 
         private void ProCoding()
@@ -9180,6 +9188,7 @@ namespace BmwDeepObd
                 ToggleButton button = view.FindViewById<ToggleButton>(Resource.Id.buttonConnect);
                 button.Click += (sender, args) =>
                 {
+                    activityMain._proLiveDataPending = false;  // the action bar connect keeps the current screen
                     activityMain.ConnectAction(sender, new ConnectActionArgs(ConnectActionArgs.ConnectSource.Manual));
                 };
                 button.Checked = activityMain._connectButtonInfo.Checked;
