@@ -14,6 +14,7 @@
     <item name="colorBackgroundFloating">@color/pro_surface</item>
     <item name="android:textColorPrimary">@color/pro_text</item>
     <item name="android:textColorSecondary">@color/pro_muted</item>
+    <item name="android:statusBarColor">@color/pro_bg</item>
     <item name="android:navigationBarColor">@color/pro_bg</item>
     <item name="actionBarStyle">@style/ProActionBar</item>
     <item name="homeAsUpIndicator">@drawable/pro_up_indicator</item>
@@ -32,16 +33,36 @@
     <item name="gaugeDividerColor">@color/colorGaugeDivider</item>
   </style>
   <style name="MyThemeLight" parent="Theme.AppCompat.Light">
+    <!-- Pro light palette, shared with the dashboard and service screens -->
+    <item name="colorPrimary">@color/pro_bg</item>
+    <item name="colorPrimaryDark">@color/pro_bg</item>
+    <item name="colorAccent">@color/pro_accent</item>
+    <item name="colorControlNormal">@color/pro_muted</item>
+    <item name="colorControlActivated">@color/pro_accent</item>
+    <item name="colorControlHighlight">#1F000000</item>
+    <item name="colorButtonNormal">@color/pro_surface2</item>
+    <item name="android:colorBackground">@color/pro_bg</item>
+    <item name="android:windowBackground">@color/pro_bg</item>
+    <item name="colorBackgroundFloating">@color/pro_surface</item>
+    <item name="android:textColorPrimary">@color/pro_text</item>
+    <item name="android:textColorSecondary">@color/pro_muted</item>
+    <item name="android:statusBarColor">@color/pro_bg</item>
+    <item name="android:windowLightStatusBar">true</item>
+    <item name="android:navigationBarColor">@color/pro_bg</item>
+    <item name="actionBarStyle">@style/ProActionBar</item>
+    <item name="homeAsUpIndicator">@drawable/pro_up_indicator</item>
+    <item name="actionBarPopupTheme">@style/ProPopupLight</item>
+    <item name="alertDialogTheme">@style/ProAlertDialogLight</item>
     <item name="dropDownListViewStyle">@style/SpinnerDividerStyle</item>
     <item name="android:dropDownListViewStyle">@style/SpinnerDividerStyle</item>
-    <item name="captionBackgroundColor">@color/colorCaptionBackgroundLight</item>
-    <item name="captionTextColor">@color/colorCaptionTextLight</item>
+    <item name="captionBackgroundColor">@color/pro_bg</item>
+    <item name="captionTextColor">@color/pro_accent</item>
     <item name="balloonBackgroundColor">@color/colorBalloonBackgroundLight</item>
     <item name="balloonTextColor">@color/colorBalloonTextLight</item>
-    <item name="dragBackgroundColor">@color/colorBackgroundDragLight</item>
-    <item name="gaugePointStartColor">@color/colorGaugePointLight</item>
-    <item name="gaugePointEndColor">@color/colorGaugePointLight</item>
-    <item name="gaugeStrokeColor">@color/colorGaugeStrokeLight</item>
+    <item name="dragBackgroundColor">@color/pro_surface2</item>
+    <item name="gaugePointStartColor">@color/pro_accent</item>
+    <item name="gaugePointEndColor">@color/pro_accent</item>
+    <item name="gaugeStrokeColor">@color/pro_border</item>
     <item name="gaugeDividerColor">@color/colorGaugeDividerLight</item>
   </style>
   <style name="ProActionBar" parent="Widget.AppCompat.ActionBar.Solid">
@@ -62,6 +83,19 @@
     <item name="colorAccent">@color/pro_accent</item>
   </style>
   <style name="ProAlertDialog" parent="Theme.AppCompat.Dialog.Alert">
+    <item name="android:background">@color/pro_surface</item>
+    <item name="colorAccent">@color/pro_accent</item>
+    <item name="android:textColorPrimary">@color/pro_text</item>
+    <item name="android:textColorSecondary">@color/pro_muted</item>
+    <item name="colorControlActivated">@color/pro_accent</item>
+  </style>
+  <style name="ProPopupLight" parent="ThemeOverlay.AppCompat.Light">
+    <item name="android:colorBackground">@color/pro_surface</item>
+    <item name="colorBackgroundFloating">@color/pro_surface</item>
+    <item name="android:textColorPrimary">@color/pro_text</item>
+    <item name="colorAccent">@color/pro_accent</item>
+  </style>
+  <style name="ProAlertDialogLight" parent="Theme.AppCompat.Light.Dialog.Alert">
     <item name="android:background">@color/pro_surface</item>
     <item name="colorAccent">@color/pro_accent</item>
     <item name="android:textColorPrimary">@color/pro_text</item>
