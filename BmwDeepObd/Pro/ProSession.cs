@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.Globalization;
 using EdiabasLib;
@@ -81,6 +82,42 @@ namespace BmwDeepObd.Pro
             {
                 Resolve(sgbd);
                 return _ediabas.IsJobExisting(job);
+            }
+        }
+
+        /// <summary>
+        /// Number of arguments the SGBD declares for a job (-1 if unknown).
+        /// </summary>
+        public int GetJobArgCount(string sgbd, string job)
+        {
+            lock (_lock)
+            {
+                Resolve(sgbd);
+                bool noInit = _ediabas.NoInitForVJobs;
+                try
+                {
+                    _ediabas.ArgString = job;
+                    _ediabas.ArgBinaryStd = null;
+                    _ediabas.ResultsRequests = string.Empty;
+                    _ediabas.NoInitForVJobs = true;
+                    _ediabas.ExecuteJob("_ARGUMENTS");
+                    List<Dictionary<string, EdiabasNet.ResultData>> resultSets = _ediabas.ResultSets;
+                    if (resultSets == null)
+                    {
+                        return -1;
+                    }
+
+                    return resultSets.Skip(1).Count(x => x.TryGetValue("ARG", out EdiabasNet.ResultData resultData) &&
+                                                         resultData.OpData is string arg && !string.IsNullOrWhiteSpace(arg));
+                }
+                catch (Exception)
+                {
+                    return -1;
+                }
+                finally
+                {
+                    _ediabas.NoInitForVJobs = noInit;
+                }
             }
         }
 
