@@ -18,6 +18,7 @@ namespace BmwDeepObd.Pro
         {
             public ActivityCommon.InterfaceType Interface { get; set; }
             public bool CommActive { get; set; }
+            public bool ShowHome { get; set; }
             public string ConfigFile { get; set; }
             public string AppDataDir { get; set; }
         }
@@ -102,7 +103,7 @@ namespace BmwDeepObd.Pro
         /// </summary>
         public bool Update(HomeState state)
         {
-            bool visible = !state.CommActive;
+            bool visible = state.ShowHome;
             _root.Visibility = visible ? ViewStates.Visible : ViewStates.Gone;
             if (!visible)
             {
@@ -126,7 +127,16 @@ namespace BmwDeepObd.Pro
                 return;
             }
 
+            if (state.CommActive)
+            {
+                _chipText.Text = string.Format(_activity.GetString(Resource.String.pro_status_connected), interfaceName);
+                _chipText.SetTextColor(ProCommon.GetColor(_activity, Resource.Color.pro_ok_text));
+                _chipDot.SetColorFilter(ProCommon.GetColor(_activity, Resource.Color.pro_ok));
+                return;
+            }
+
             _chipText.Text = string.Format(_activity.GetString(Resource.String.pro_status_ready), interfaceName);
+            _chipText.SetTextColor(ProCommon.GetColor(_activity, Resource.Color.pro_muted));
             _chipDot.SetColorFilter(ProCommon.GetColor(_activity, Resource.Color.pro_accent));
         }
 
