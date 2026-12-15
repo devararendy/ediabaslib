@@ -139,4 +139,11 @@
   <string name="pro_connect">Connect</string>
   <string name="pro_connected">● Connected</string>
   <string name="pro_status_connected">{0} · Connected</string>
+  <string name="pro_fault_status">Status</string>
+  <string name="pro_fault_type">Fault type</string>
+  <string name="pro_fault_warning">Warning lamp</string>
+  <string name="pro_fault_class">Fault class</string>
+  <string name="pro_fault_frequency">Frequency</string>
+  <string name="pro_fault_log_count">Logistics counter</string>
+  <string name="pro_fault_mileage">Mileage</string>
 </resources>
