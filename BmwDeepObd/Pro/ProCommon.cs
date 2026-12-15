@@ -29,6 +29,11 @@ namespace BmwDeepObd.Pro
         public const string ExtraElmWifiIp = "pro_elmwifi_ip";
         public const string ExtraDeepObdWifiIp = "pro_deepobdwifi_ip";
         public const string ExtraFunctionId = "pro_function_id";
+        public const string ExtraIstaTitle = "pro_ista_title";
+        public const string ExtraIstaEcuName = "pro_ista_ecu_name";
+        public const string ExtraIstaSgbd = "pro_ista_sgbd";
+        public const string ExtraIstaGroupSgbd = "pro_ista_group_sgbd";
+        public const string ExtraIstaJobs = "pro_ista_jobs";
 
         public const string ReportsSubDir = "Reports";
 

@@ -27,6 +27,7 @@ namespace BmwDeepObd.Pro
             Cbs,
             Single,
             Status,
+            Procedure,
         }
 
         public class JobMatch
@@ -96,6 +97,56 @@ namespace BmwDeepObd.Pro
             public FlowType Flow { get; set; }
             public List<JobMatch> Matches { get; set; } = new List<JobMatch>();
             public int WarningRes { get; set; }
+            // ISTA procedure: title from the database instead of a resource
+            public string Title { get; set; }
+            public bool IsIsta => Title != null;
+
+            public string GetTitle(Android.Content.Context context)
+            {
+                return Title ?? context.GetString(TitleRes);
+            }
+        }
+
+        private static readonly string[] WriteKeywords =
+        {
+            "STEUERN", "START", "STOP", "RESET", "RUECKSETZ", "LOESCH", "SCHREIB", "PROGRAMM", "CODIER", "INIT",
+            "ABGLEICH", "EINLERN", "ANLERN", "SETZEN", "KALIBR", "FLASH", "WRITE", "CLEAR", "AKTIV", "ANSTEUER", "SPEICHER",
+        };
+
+        /// <summary>
+        /// Conservative check: only jobs that are known to read (status, ident, *_LESEN) count as read only.
+        /// </summary>
+        public static bool IsReadOnlyJob(string job)
+        {
+            if (string.IsNullOrWhiteSpace(job))
+            {
+                return false;
+            }
+
+            string name = job.Trim().ToUpperInvariant();
+            bool read = name.StartsWith("STATUS_") || name.StartsWith("IDENT") || name.StartsWith("LESEN") ||
+                        name.EndsWith("_LESEN") || name.Contains("_LESEN_") || name.StartsWith("_");
+            if (!read)
+            {
+                return false;
+            }
+
+            string withoutRead = name.Replace("LESEN", string.Empty);
+            return !WriteKeywords.Any(x => withoutRead.Contains(x));
+        }
+
+        /// <summary>
+        /// Readable words of a job name, e.g. STEUERN_BATTERIETAUSCH_REGISTRIEREN -> "Steuern batterietausch registrieren".
+        /// </summary>
+        public static string JobWords(string job)
+        {
+            if (string.IsNullOrWhiteSpace(job))
+            {
+                return string.Empty;
+            }
+
+            string words = job.Trim().Trim('_').Replace('_', ' ').ToLowerInvariant();
+            return words.Length == 0 ? job : char.ToUpperInvariant(words[0]) + words.Substring(1);
         }
 
         /// <summary>

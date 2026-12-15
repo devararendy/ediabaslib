@@ -60,6 +60,16 @@ namespace BmwDeepObd.Pro
         private bool _resultOk;
         private string _resultTitle;
         private List<string> _resultLog = new List<string>();
+        private readonly Dictionary<string, string> _jobLabels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private bool _istaReadOnly;
+        private List<ProServiceCatalog.ResolvedJob> _needsArgsJobs = new List<ProServiceCatalog.ResolvedJob>();
+
+        // result names that are part of every EDIABAS job and say nothing about the function
+        private static readonly HashSet<string> SystemResults = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "JOB_STATUS", "VARIANTE", "SAETZE", "OBJECT", "JOBNAME", "JOBSTATUS", "UBATTCURRENT", "UBATTHISTORY",
+            "IGNITIONCURRENT", "IGNITIONHISTORY", "SAETZE_ANZ", "_TEL_ANTWORT", "_TEL_AUFTRAG", "_REQUEST", "_RESPONSE",
+        };
         private LinearLayout _stepper;
         private LinearLayout _content;
         private Button _primaryButton;
@@ -87,18 +97,23 @@ namespace BmwDeepObd.Pro
             SetResult(Android.App.Result.Canceled);
 
             _settings = ProCommon.CommSettings.FromIntent(Intent);
+            _profile = string.IsNullOrEmpty(_settings.ConfigFile) ? null : VehicleProfile.Load(_settings.ConfigFile);
             _function = ProServiceCatalog.GetFunction(Intent.GetStringExtra(ProCommon.ExtraFunctionId));
+            if (_function == null)
+            {
+                _function = CreateIstaFunction();
+            }
+
             if (_function == null)
             {
                 Finish();
                 return;
             }
 
-            _profile = string.IsNullOrEmpty(_settings.ConfigFile) ? null : VehicleProfile.Load(_settings.ConfigFile);
             _activityCommon = new ActivityCommon(this);
             _session = new ProSession(_activityCommon, _settings);
 
-            ProCommon.SetupHeader(this, GetString(_function.TitleRes), _profile?.Title);
+            ProCommon.SetupHeader(this, FunctionTitle, _profile?.Title);
             _stepper = FindViewById<LinearLayout>(Resource.Id.proStepper);
             _content = FindViewById<LinearLayout>(Resource.Id.proContent);
             _primaryButton = FindViewById<Button>(Resource.Id.proPrimaryButton);
@@ -115,15 +130,115 @@ namespace BmwDeepObd.Pro
                     break;
 
                 case ProServiceCatalog.FlowType.Single:
+                case ProServiceCatalog.FlowType.Procedure:
                     _steps.Add(StepType.Confirm);
                     break;
             }
             _steps.Add(StepType.Result);
 
-            List<VehicleStructsBmw.ServiceInfoData> infoData = ProServiceCatalog.GetInfoData(_settings.BmwDir);
-            _jobs = ProServiceCatalog.ResolveFunction(_function, infoData, _profile);
+            if (!_function.IsIsta)
+            {
+                List<VehicleStructsBmw.ServiceInfoData> infoData = ProServiceCatalog.GetInfoData(_settings.BmwDir);
+                _jobs = ProServiceCatalog.ResolveFunction(_function, infoData, _profile);
+            }
 
+            TranslateJobLabels();
             ShowStep();
+        }
+
+        private string FunctionTitle => _function.GetTitle(this);
+
+        /// <summary>
+        /// ISTA procedure passed by the service list: title, control unit and the jobs with their arguments from the ISTA database.
+        /// </summary>
+        private ProServiceCatalog.ServiceFunction CreateIstaFunction()
+        {
+            string title = Intent.GetStringExtra(ProCommon.ExtraIstaTitle);
+            string sgbd = Intent.GetStringExtra(ProCommon.ExtraIstaSgbd);
+            string[] jobList = Intent.GetStringArrayExtra(ProCommon.ExtraIstaJobs);
+            if (string.IsNullOrEmpty(title) || string.IsNullOrEmpty(sgbd) || jobList == null || jobList.Length == 0)
+            {
+                return null;
+            }
+
+            VehicleProfile.EcuEntry ecu = new VehicleProfile.EcuEntry(Intent.GetStringExtra(ProCommon.ExtraIstaEcuName) ?? sgbd, sgbd,
+                Intent.GetStringExtra(ProCommon.ExtraIstaGroupSgbd));
+            int index = 0;
+            foreach (string jobEntry in jobList)
+            {
+                string[] items = jobEntry.Split('#');
+                if (items.Length == 0 || string.IsNullOrWhiteSpace(items[0]))
+                {
+                    continue;
+                }
+
+                string args = items.Length > 1 ? items[1].Trim() : string.Empty;
+                _jobs.Add(new ProServiceCatalog.ResolvedJob((index++).ToString(CultureInfo.InvariantCulture), ecu, null, items[0].Trim(), args, null));
+            }
+
+            if (_jobs.Count == 0)
+            {
+                return null;
+            }
+
+            _istaReadOnly = _jobs.All(x => ProServiceCatalog.IsReadOnlyJob(x.Job));
+            return new ProServiceCatalog.ServiceFunction
+            {
+                Id = "ista",
+                Title = title,
+                IconRes = _istaReadOnly ? Resource.Drawable.pro_ic_search : Resource.Drawable.pro_ic_wrench,
+                Flow = _istaReadOnly ? ProServiceCatalog.FlowType.Status : ProServiceCatalog.FlowType.Procedure,
+                WarningRes = _istaReadOnly ? 0 : Resource.String.pro_warn_ista,
+            };
+        }
+
+        private string JobLabel(ProServiceCatalog.ResolvedJob job)
+        {
+            return _jobLabels.TryGetValue(job.Job, out string label) ? label : ProServiceCatalog.JobWords(job.Job);
+        }
+
+        /// <summary>
+        /// The German job names as readable steps, translated offline when the translation is active.
+        /// </summary>
+        private void TranslateJobLabels()
+        {
+            if (!_function.IsIsta)
+            {
+                return;
+            }
+
+            List<string> jobs = _jobs.Select(x => x.Job).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            foreach (string job in jobs)
+            {
+                _jobLabels[job] = ProServiceCatalog.JobWords(job);
+            }
+
+            if (_activityCommon == null || !ActivityCommon.EnableTranslation || !_activityCommon.IsTranslationRequired())
+            {
+                return;
+            }
+
+            List<string> texts = jobs.Select(ProServiceCatalog.JobWords).ToList();
+            _activityCommon.TranslateStrings(texts, transList =>
+            {
+                if (_activityDestroyed || transList == null || transList.Count != texts.Count)
+                {
+                    return;
+                }
+
+                for (int i = 0; i < jobs.Count; i++)
+                {
+                    if (!string.IsNullOrWhiteSpace(transList[i]))
+                    {
+                        _jobLabels[jobs[i]] = transList[i];
+                    }
+                }
+
+                if (!_running)
+                {
+                    ShowStep();
+                }
+            });
         }
 
         protected override void OnDestroy()
@@ -337,6 +452,12 @@ namespace BmwDeepObd.Pro
                     string.Format(GetString(Resource.String.pro_check_ecu), ecu.Name), ecu.Sgbd);
             }
 
+            if (_function.IsIsta)
+            {
+                IconRow(vehicleCard, _function.IconRes, Resource.Color.pro_muted,
+                    string.Format(GetString(_istaReadOnly ? Resource.String.pro_ista_steps_read : Resource.String.pro_ista_steps_write), _jobs.Count), null);
+            }
+
             AddSectionLabel(GetString(Resource.String.pro_check_preconditions));
             LinearLayout checkCard = Card();
             _checkBoxes.Add(AddCheckBox(checkCard,
@@ -469,6 +590,11 @@ namespace BmwDeepObd.Pro
                 return jobs;
             }
 
+            if (_function.IsIsta)
+            {   // all steps of the ISTA procedure, in the order of the database
+                return new List<ProServiceCatalog.ResolvedJob>(_supportedJobs);
+            }
+
             ProServiceCatalog.ResolvedJob first = _supportedJobs.FirstOrDefault();
             return first != null ? new List<ProServiceCatalog.ResolvedJob> { first } : new List<ProServiceCatalog.ResolvedJob>();
         }
@@ -495,15 +621,45 @@ namespace BmwDeepObd.Pro
                 AddWarning(_function.WarningRes);
             }
 
-            AddSectionLabel(GetString(Resource.String.pro_confirm_jobs));
+            AddSectionLabel(GetString(_function.IsIsta ? Resource.String.pro_ista_steps : Resource.String.pro_confirm_jobs));
             LinearLayout card = Card();
+            int stepNumber = 1;
             foreach (ProServiceCatalog.ResolvedJob job in JobsToRun())
             {
                 ProServiceCatalog.CbsItem cbsItem = ProServiceCatalog.CbsItems.FirstOrDefault(x => x.Id == job.Id);
-                string title = cbsItem != null ? GetString(cbsItem.TitleRes) : GetString(_function.TitleRes);
-                LinearLayout row = IconRow(card, cbsItem?.IconRes ?? _function.IconRes, Resource.Color.pro_accent, title, job.Display);
+                string title = cbsItem != null ? GetString(cbsItem.TitleRes) : FunctionTitle;
+                int iconRes = cbsItem?.IconRes ?? _function.IconRes;
+                if (_function.IsIsta)
+                {
+                    bool readOnly = ProServiceCatalog.IsReadOnlyJob(job.Job);
+                    title = string.Format(CultureInfo.InvariantCulture, "{0}. {1}", stepNumber++, JobLabel(job));
+                    iconRes = readOnly ? Resource.Drawable.pro_ic_search : Resource.Drawable.pro_ic_wrench;
+                }
+
+                LinearLayout row = IconRow(card, iconRes, Resource.Color.pro_accent, title, job.Display);
                 TextView sub = (TextView)((LinearLayout)row.GetChildAt(1)).GetChildAt(1);
                 sub.Typeface = Android.Graphics.Typeface.Monospace;
+                sub.TextSize = 11;
+            }
+
+            if (_function.IsIsta)
+            {
+                if (_needsArgsJobs.Count > 0)
+                {
+                    LinearLayout argsCard = Card(Resource.Drawable.pro_banner_warn_bg);
+                    IconRow(argsCard, Resource.Drawable.pro_ic_warning, Resource.Color.pro_accent,
+                        string.Format(GetString(Resource.String.pro_ista_needs_args), _needsArgsJobs.Count),
+                        string.Join(", ", _needsArgsJobs.Select(x => x.Job).Distinct()));
+                }
+
+                List<ProServiceCatalog.ResolvedJob> skipped = _jobs.Where(x => !_supportedJobs.Contains(x) && !_needsArgsJobs.Contains(x)).ToList();
+                if (skipped.Count > 0)
+                {
+                    TextView skippedText = Text(string.Format(GetString(Resource.String.pro_ista_skipped), skipped.Count,
+                        string.Join(", ", skipped.Select(x => x.Job).Distinct())), Resource.Style.ProMuted);
+                    ((LinearLayout.LayoutParams)skippedText.LayoutParameters).TopMargin = ProCommon.Dp(this, 12);
+                    _content.AddView(skippedText);
+                }
             }
 
             TextView hint = Text(GetString(Resource.String.pro_confirm_hint), Resource.Style.ProMuted);
@@ -576,7 +732,7 @@ namespace BmwDeepObd.Pro
 
                 case StepType.Confirm:
                     new AlertDialog.Builder(this)
-                        .SetTitle(_function.TitleRes)
+                        .SetTitle(FunctionTitle)
                         .SetMessage(Resource.String.pro_confirm_question)
                         .SetPositiveButton(Resource.String.button_yes, (sender, args) => RunJobs())
                         .SetNegativeButton(Resource.String.button_no, (sender, args) => { })
@@ -630,6 +786,8 @@ namespace BmwDeepObd.Pro
                 string message = null;
                 string voltage = null;
                 List<ProServiceCatalog.ResolvedJob> supported = new List<ProServiceCatalog.ResolvedJob>();
+                List<ProServiceCatalog.ResolvedJob> needsArgs = new List<ProServiceCatalog.ResolvedJob>();
+                bool isIsta = _function.IsIsta;
                 try
                 {
                     VehicleProfile.EcuEntry firstEcu = jobs.Select(x => x.Ecu).FirstOrDefault();
@@ -648,15 +806,26 @@ namespace BmwDeepObd.Pro
                         {
                             foreach (ProServiceCatalog.ResolvedJob job in jobs)
                             {
-                                if (session.HasJob(job.Ecu.Sgbd, job.Job))
+                                if (!session.HasJob(job.Ecu.Sgbd, job.Job))
                                 {
-                                    supported.Add(job);
+                                    continue;
                                 }
+
+                                if (isIsta && string.IsNullOrEmpty(job.Args) && !ProServiceCatalog.IsReadOnlyJob(job.Job) &&
+                                    session.GetJobArgCount(job.Ecu.Sgbd, job.Job) != 0)
+                                {   // a write job that expects values the ISTA database does not contain is never run with defaults
+                                    needsArgs.Add(job);
+                                    continue;
+                                }
+
+                                supported.Add(job);
                             }
 
                             if (supported.Count == 0)
                             {
-                                message = GetString(Resource.String.pro_comm_not_supported);
+                                message = needsArgs.Count > 0
+                                    ? string.Format(GetString(Resource.String.pro_ista_needs_args), needsArgs.Count)
+                                    : GetString(Resource.String.pro_comm_not_supported);
                             }
                             else
                             {
@@ -682,6 +851,7 @@ namespace BmwDeepObd.Pro
 
                     _running = false;
                     _supportedJobs = supported;
+                    _needsArgsJobs = needsArgs;
                     _commState = ok ? CommState.Ok : CommState.Failed;
                     _commMessage = message;
                     if (!string.IsNullOrEmpty(voltage))
@@ -694,6 +864,83 @@ namespace BmwDeepObd.Pro
                 });
             });
             thread.Start();
+        }
+
+        /// <summary>
+        /// Results of an ISTA step without the EDIABAS system results. Texts are marked for translation.
+        /// </summary>
+        private static void AddIstaResults(List<Dictionary<string, EdiabasNet.ResultData>> results, List<string> log, List<KeyValuePair<int, string>> translateLines)
+        {
+            const int maxLines = 60;
+            int lines = 0;
+            int setCount = results.Count;
+            for (int setIndex = 1; setIndex < setCount; setIndex++)
+            {
+                Dictionary<string, EdiabasNet.ResultData> resultDict = results[setIndex];
+                if (setCount > 2)
+                {
+                    log.Add(string.Format(CultureInfo.InvariantCulture, "  [{0}]", setIndex));
+                }
+
+                foreach (KeyValuePair<string, EdiabasNet.ResultData> entry in resultDict.OrderBy(x => x.Key, StringComparer.Ordinal))
+                {
+                    if (SystemResults.Contains(entry.Key) || entry.Key.StartsWith("_", StringComparison.Ordinal) ||
+                        entry.Value.OpData is byte[])
+                    {
+                        continue;
+                    }
+
+                    if (++lines > maxLines)
+                    {
+                        log.Add("  …");
+                        return;
+                    }
+
+                    string value = ProSession.FormatValue(entry.Value);
+                    if (entry.Value.OpData is string && entry.Key.EndsWith("_TEXT", StringComparison.OrdinalIgnoreCase) &&
+                        !string.IsNullOrWhiteSpace(value) && value.Any(char.IsLetter))
+                    {
+                        translateLines.Add(new KeyValuePair<int, string>(log.Count, "  " + entry.Key + ": "));
+                    }
+
+                    log.Add("  " + entry.Key + ": " + value);
+                }
+            }
+        }
+
+        /// <summary>
+        /// German result texts of the ISTA steps translated offline (when active), the original stays in the line.
+        /// </summary>
+        private void TranslateResultLines(List<KeyValuePair<int, string>> translateLines)
+        {
+            if (_activityCommon == null || !ActivityCommon.EnableTranslation || !_activityCommon.IsTranslationRequired())
+            {
+                return;
+            }
+
+            List<string> log = _resultLog;
+            List<string> texts = translateLines.Select(x => log[x.Key].Substring(x.Value.Length)).ToList();
+            _activityCommon.TranslateStrings(texts, transList =>
+            {
+                if (_activityDestroyed || transList == null || transList.Count != texts.Count || !ReferenceEquals(log, _resultLog))
+                {
+                    return;
+                }
+
+                for (int i = 0; i < texts.Count; i++)
+                {
+                    string trans = transList[i];
+                    if (!string.IsNullOrWhiteSpace(trans) && string.Compare(trans.Trim(), texts[i].Trim(), StringComparison.OrdinalIgnoreCase) != 0)
+                    {
+                        log[translateLines[i].Key] = translateLines[i].Value + trans + " (" + texts[i] + ")";
+                    }
+                }
+
+                if (CurrentStep == StepType.Result)
+                {
+                    ShowStep();
+                }
+            });
         }
 
         /// <summary>
@@ -718,7 +965,7 @@ namespace BmwDeepObd.Pro
                 return;
             }
 
-            List<ProServiceCatalog.ResolvedJob> jobs = _function.Flow == ProServiceCatalog.FlowType.Status ? _supportedJobs.Take(1).ToList() : JobsToRun();
+            List<ProServiceCatalog.ResolvedJob> jobs = _function.Flow == ProServiceCatalog.FlowType.Status && !_function.IsIsta ? _supportedJobs.Take(1).ToList() : JobsToRun();
             if (jobs.Count == 0)
             {
                 return;
@@ -743,15 +990,27 @@ namespace BmwDeepObd.Pro
 
             ProSession session = _session;
             ProServiceCatalog.FlowType flow = _function.Flow;
+            bool isIsta = _function.IsIsta;
+            string functionTitle = FunctionTitle;
+            Dictionary<string, string> labels = new Dictionary<string, string>(_jobLabels, StringComparer.OrdinalIgnoreCase);
+            List<KeyValuePair<int, string>> translateLines = new List<KeyValuePair<int, string>>();
             Thread thread = new Thread(() =>
             {
                 List<string> log = new List<string>();
                 bool allOk = true;
                 bool oilOk = false;
-                foreach (ProServiceCatalog.ResolvedJob job in jobs)
+                int stepNumber = 1;
+                for (int jobIndex = 0; jobIndex < jobs.Count; jobIndex++)
                 {
+                    ProServiceCatalog.ResolvedJob job = jobs[jobIndex];
                     ProServiceCatalog.CbsItem cbsItem = ProServiceCatalog.CbsItems.FirstOrDefault(x => x.Id == job.Id);
-                    string name = cbsItem != null ? GetString(cbsItem.TitleRes) : GetString(_function.TitleRes);
+                    string name = cbsItem != null ? GetString(cbsItem.TitleRes) : functionTitle;
+                    if (isIsta)
+                    {
+                        name = string.Format(CultureInfo.InvariantCulture, "{0}. {1}", stepNumber++,
+                            labels.TryGetValue(job.Job, out string label) ? label : ProServiceCatalog.JobWords(job.Job));
+                    }
+
                     try
                     {
                         List<Dictionary<string, EdiabasNet.ResultData>> results = session.RunJob(job.Ecu.Sgbd, job.Job, job.Args);
@@ -760,7 +1019,11 @@ namespace BmwDeepObd.Pro
                         log.Add((ok ? "✓ " : "✗ ") + name);
                         log.Add("  " + job.Display);
                         log.Add("  JOB_STATUS: " + status);
-                        if (flow == ProServiceCatalog.FlowType.Status)
+                        if (isIsta)
+                        {
+                            AddIstaResults(results, log, translateLines);
+                        }
+                        else if (flow == ProServiceCatalog.FlowType.Status)
                         {
                             foreach (Dictionary<string, EdiabasNet.ResultData> resultDict in results.Skip(1))
                             {
@@ -777,6 +1040,11 @@ namespace BmwDeepObd.Pro
                         if (!ok)
                         {
                             allOk = false;
+                            if (isIsta && !ProServiceCatalog.IsReadOnlyJob(job.Job) && jobIndex < jobs.Count - 1)
+                            {   // never continue writing after a failed write step
+                                log.Add(string.Format(GetString(Resource.String.pro_ista_stopped), jobs.Count - jobIndex - 1));
+                                break;
+                            }
                         }
                         else if (job.Id == "Oel")
                         {
@@ -789,6 +1057,11 @@ namespace BmwDeepObd.Pro
                         log.Add("✗ " + name);
                         log.Add("  " + job.Display);
                         log.Add("  " + ProSession.ShortError(ex));
+                        if (isIsta && jobIndex < jobs.Count - 1)
+                        {   // communication error: the remaining steps are not run
+                            log.Add(string.Format(GetString(Resource.String.pro_ista_stopped), jobs.Count - jobIndex - 1));
+                            break;
+                        }
                     }
                 }
 
@@ -809,6 +1082,11 @@ namespace BmwDeepObd.Pro
                     else
                     {
                         _resultTitle = GetString(allOk ? Resource.String.pro_result_ok : Resource.String.pro_result_failed);
+                    }
+
+                    if (translateLines.Count > 0)
+                    {
+                        TranslateResultLines(translateLines);
                     }
 
                     if (oilOk)
