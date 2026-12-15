@@ -2187,7 +2187,8 @@ namespace BmwDeepObd
 
         protected void ConnectAction(object sender, ConnectActionArgs connectActionArgs, int recursionLevel = 0)
         {
-            _proHomeRequested = false;
+            // stay on the dashboard when connecting from there, only the Live data tile opens the pages
+            _proHomeRequested = _proHome != null && _proHome.Visible;
             ConnectActionArgs.AutoConnectMode autoConnect = ConnectActionArgs.AutoConnectMode.None;
             if (connectActionArgs != null)
             {
@@ -8126,6 +8127,8 @@ namespace BmwDeepObd
             }
 
             ConnectAction(_connectButtonInfo.Button, new ConnectActionArgs(ConnectActionArgs.ConnectSource.Manual));
+            _proHomeRequested = false;
+            UpdateDisplay();
         }
 
         private void ProCoding()
