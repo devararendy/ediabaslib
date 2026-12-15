@@ -34,9 +34,28 @@ namespace BmwDeepObd.Pro
         private class FaultEntry
         {
             public string Code { get; set; }
+            public long CodeValue { get; set; }
             public string Text { get; set; }
             public string TextTranslated { get; set; }
             public string Present { get; set; }
+            public string PresentTranslated { get; set; }
+            public List<FaultDetail> Details { get; } = new List<FaultDetail>();
+        }
+
+        private class FaultDetail
+        {
+            public FaultDetail(string label, string value, bool translateLabel = false, bool translateValue = false)
+            {
+                Label = label;
+                Value = value;
+                TranslateLabel = translateLabel;
+                TranslateValue = translateValue;
+            }
+
+            public string Label { get; set; }
+            public string Value { get; set; }
+            public bool TranslateLabel { get; }
+            public bool TranslateValue { get; }
         }
 
         private class ModuleEntry
@@ -236,11 +255,16 @@ namespace BmwDeepObd.Pro
 
                 string voltage = null;
                 string mileage = null;
+                string oilService = null;
                 if (!_stopRequested)
                 {
                     RunOnUiThread(() => _textStatus.Text = GetString(Resource.String.pro_scan_vehicle_data));
-                    voltage = ProServiceRunActivity.ReadBatteryVoltage(session, profile);
-                    mileage = ReadMileage(session, profile, modules);
+                    ProVehicleData vehicleData = new ProVehicleData(session, profile);
+                    vehicleData.ReadAll(modules.Where(x => x.State == ModuleState.NoResponse).Select(x => x.Ecu.Sgbd).ToList());
+                    vehicleData.WriteLog(_settings.AppDataDir);
+                    voltage = vehicleData.Battery;
+                    mileage = vehicleData.Mileage;
+                    oilService = vehicleData.OilService;
                 }
 
                 RunOnUiThread(() =>
@@ -267,6 +291,11 @@ namespace BmwDeepObd.Pro
                         if (!string.IsNullOrEmpty(mileage))
                         {
                             ProStore.SetString(this, configFile, ProStore.KeyMileage, mileage);
+                        }
+
+                        if (!string.IsNullOrEmpty(oilService))
+                        {
+                            ProStore.SetString(this, configFile, ProStore.KeyOilService, oilService);
                         }
                     }
 
@@ -305,12 +334,28 @@ namespace BmwDeepObd.Pro
                         continue;
                     }
 
-                    module.Faults.Add(new FaultEntry
+                    FaultEntry fault = new FaultEntry
                     {
                         Code = string.Format(CultureInfo.InvariantCulture, "{0:X04}", code.Value),
+                        CodeValue = code.Value,
                         Text = ProSession.GetString(resultDict, "F_ORT_TEXT") ?? string.Empty,
                         Present = ProSession.GetString(resultDict, "F_VORHANDEN_TEXT"),
-                    });
+                    };
+                    AddDetails(fault, new List<Dictionary<string, EdiabasNet.ResultData>> { resultDict });
+                    module.Faults.Add(fault);
+                }
+
+                if (module.Faults.Count > 0 && session.HasJob(module.Ecu.Sgbd, "FS_LESEN_DETAIL"))
+                {
+                    foreach (FaultEntry fault in module.Faults)
+                    {
+                        if (_stopRequested)
+                        {
+                            break;
+                        }
+
+                        ReadFaultDetail(session, module, fault);
+                    }
                 }
 
                 module.State = module.Faults.Count > 0 ? ModuleState.Faults : ModuleState.Ok;
@@ -322,54 +367,112 @@ namespace BmwDeepObd.Pro
             }
         }
 
-        private static string ReadMileage(ProSession session, VehicleProfile profile, List<ModuleEntry> modules)
+        private void ReadFaultDetail(ProSession session, ModuleEntry module, FaultEntry fault)
         {
             try
             {
-                VehicleProfile.EcuEntry kombi = profile?.FindByGroup("D_KOMBI") ?? profile?.FindByGroup("G_KOMBI");
-                if (kombi == null || modules.Any(x => x.Ecu == kombi && x.State == ModuleState.NoResponse))
+                string args = string.Format(CultureInfo.InvariantCulture, "0x{0:X02}", fault.CodeValue);
+                List<Dictionary<string, EdiabasNet.ResultData>> results = session.RunJob(module.Ecu.Sgbd, "FS_LESEN_DETAIL", args);
+                if (!ProSession.IsJobOk(results))
                 {
-                    return null;
+                    return;
                 }
 
-                string[] jobs = { "STATUS_KILOMETERSTAND", "KILOMETERSTAND_LESEN" };
-                foreach (string job in jobs)
-                {
-                    if (!session.HasJob(kombi.Sgbd, job))
-                    {
-                        continue;
-                    }
-
-                    List<Dictionary<string, EdiabasNet.ResultData>> results = session.RunJob(kombi.Sgbd, job, string.Empty);
-                    if (!ProSession.IsJobOk(results))
-                    {
-                        continue;
-                    }
-
-                    foreach (Dictionary<string, EdiabasNet.ResultData> resultDict in results)
-                    {
-                        foreach (string key in resultDict.Keys)
-                        {
-                            if (!key.Contains("KILOMETER", StringComparison.OrdinalIgnoreCase) && !key.EndsWith("_KM", StringComparison.OrdinalIgnoreCase))
-                            {
-                                continue;
-                            }
-
-                            double? value = ProSession.GetDouble(resultDict, key);
-                            if (value.HasValue && value.Value > 0)
-                            {
-                                return string.Format(CultureInfo.InvariantCulture, "{0:#,0} km", value.Value).Replace(",", " ");
-                            }
-                        }
-                    }
-                }
+                fault.Details.Clear();
+                AddDetails(fault, results);
             }
             catch (Exception)
             {
-                // ignored
+                // keep the details of FS_LESEN
+            }
+        }
+
+        /// <summary>
+        /// Status, frequency, mileage and environment conditions of a fault, as returned by FS_LESEN / FS_LESEN_DETAIL.
+        /// A detail result can hold several occurrences (one result set each).
+        /// </summary>
+        private void AddDetails(FaultEntry fault, List<Dictionary<string, EdiabasNet.ResultData>> results)
+        {
+            List<string> kmList = new List<string>();
+            bool envAdded = false;
+            foreach (Dictionary<string, EdiabasNet.ResultData> resultDict in results)
+            {
+                string present = ProSession.GetString(resultDict, "F_VORHANDEN_TEXT");
+                if (!string.IsNullOrWhiteSpace(present) && string.IsNullOrWhiteSpace(fault.Present))
+                {
+                    fault.Present = present;
+                }
+
+                AddDetailOnce(fault, GetString(Resource.String.pro_fault_type), ProSession.GetString(resultDict, "F_SYMPTOM_TEXT"), true);
+                AddDetailOnce(fault, GetString(Resource.String.pro_fault_warning), ProSession.GetString(resultDict, "F_WARNUNG_TEXT"), true);
+                AddDetailOnce(fault, GetString(Resource.String.pro_fault_class), ProSession.GetString(resultDict, "F_FEHLERKLASSE_TEXT"), true);
+
+                long? frequency = ProSession.GetLong(resultDict, "F_HFK");
+                if (frequency.HasValue)
+                {
+                    AddDetailOnce(fault, GetString(Resource.String.pro_fault_frequency), frequency.Value.ToString(CultureInfo.InvariantCulture), false);
+                }
+
+                long? logCount = ProSession.GetLong(resultDict, "F_LZ");
+                if (logCount.HasValue)
+                {
+                    AddDetailOnce(fault, GetString(Resource.String.pro_fault_log_count), logCount.Value.ToString(CultureInfo.InvariantCulture), false);
+                }
+
+                double? km = ProSession.GetDouble(resultDict, "F_UW_KM");
+                if (km.HasValue && km.Value > 0 && km.Value < 3000000)
+                {
+                    string kmText = ProVehicleData.FormatKm(km.Value);
+                    if (!kmList.Contains(kmText))
+                    {
+                        kmList.Add(kmText);
+                    }
+                }
+
+                if (envAdded)
+                {
+                    continue;
+                }
+
+                long? envCount = ProSession.GetLong(resultDict, "F_UW_ANZ");
+                int count = (int)Math.Min(envCount ?? 0, 20);
+                for (int index = 1; index <= count; index++)
+                {
+                    string name = ProSession.GetString(resultDict, string.Format(CultureInfo.InvariantCulture, "F_UW{0}_TEXT", index));
+                    string value = ProSession.GetString(resultDict, string.Format(CultureInfo.InvariantCulture, "F_UW{0}_WERT", index));
+                    string unit = ProSession.GetString(resultDict, string.Format(CultureInfo.InvariantCulture, "F_UW{0}_EINH", index));
+                    if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(value))
+                    {
+                        continue;
+                    }
+
+                    value = value.Trim();
+                    if (!string.IsNullOrWhiteSpace(unit) && unit.Trim() != "-")
+                    {
+                        value += " " + unit.Trim();
+                    }
+
+                    fault.Details.Add(new FaultDetail(name.Trim(), value, true, !double.TryParse(value.Split(' ')[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double _)));
+                    envAdded = true;
+                }
             }
 
-            return null;
+            if (kmList.Count > 0)
+            {
+                FaultDetail kmDetail = new FaultDetail(GetString(Resource.String.pro_fault_mileage), string.Join(", ", kmList));
+                int insertAt = fault.Details.FindLastIndex(x => !x.TranslateLabel) + 1;
+                fault.Details.Insert(Math.Max(0, Math.Min(insertAt, fault.Details.Count)), kmDetail);
+            }
+        }
+
+        private static void AddDetailOnce(FaultEntry fault, string label, string value, bool translateValue)
+        {
+            if (string.IsNullOrWhiteSpace(value) || fault.Details.Any(x => x.Label == label))
+            {
+                return;
+            }
+
+            fault.Details.Add(new FaultDetail(label, value.Trim(), false, translateValue));
         }
 
         private void TranslateFaults()
@@ -379,23 +482,59 @@ namespace BmwDeepObd.Pro
                 return;
             }
 
-            List<FaultEntry> faults = _modules.SelectMany(x => x.Faults).Where(x => !string.IsNullOrWhiteSpace(x.Text)).ToList();
-            if (faults.Count == 0)
+            List<FaultEntry> faults = _modules.SelectMany(x => x.Faults).ToList();
+            List<string> texts = new List<string>();
+            List<Action<string>> setters = new List<Action<string>>();
+            foreach (FaultEntry fault in faults)
+            {
+                FaultEntry faultLocal = fault;
+                if (!string.IsNullOrWhiteSpace(fault.Text))
+                {
+                    texts.Add(fault.Text);
+                    setters.Add(trans => faultLocal.TextTranslated = trans);
+                }
+
+                if (!string.IsNullOrWhiteSpace(fault.Present))
+                {
+                    texts.Add(fault.Present);
+                    setters.Add(trans => faultLocal.PresentTranslated = trans);
+                }
+
+                foreach (FaultDetail detail in fault.Details)
+                {
+                    FaultDetail detailLocal = detail;
+                    if (detail.TranslateLabel)
+                    {
+                        texts.Add(detail.Label);
+                        setters.Add(trans => detailLocal.Label = trans);
+                    }
+
+                    if (detail.TranslateValue)
+                    {
+                        texts.Add(detail.Value);
+                        setters.Add(trans => detailLocal.Value = trans);
+                    }
+                }
+            }
+
+            if (texts.Count == 0)
             {
                 return;
             }
 
-            List<string> texts = faults.Select(x => x.Text).ToList();
             _activityCommon.TranslateStrings(texts, transList =>
             {
-                if (_activityDestroyed || transList == null || transList.Count != faults.Count)
+                if (_activityDestroyed || transList == null || transList.Count != texts.Count)
                 {
                     return;
                 }
 
-                for (int i = 0; i < faults.Count; i++)
+                for (int i = 0; i < texts.Count; i++)
                 {
-                    faults[i].TextTranslated = transList[i];
+                    if (!string.IsNullOrWhiteSpace(transList[i]))
+                    {
+                        setters[i](transList[i]);
+                    }
                 }
 
                 UpdateDisplay();
@@ -551,12 +690,13 @@ namespace BmwDeepObd.Pro
                 boxParams.TopMargin = ProCommon.Dp(this, 8);
                 box.LayoutParameters = boxParams;
 
-                TextView code = Text(fault.Code + (string.IsNullOrEmpty(fault.Present) ? string.Empty : "  ·  " + fault.Present), Resource.Style.ProMono);
+                TextView code = Text(fault.Code, Resource.Style.ProMono);
                 code.SetTextColor(ProCommon.GetColor(this, Resource.Color.pro_danger_text));
                 code.TextSize = 12;
                 box.AddView(code);
 
-                bool hasTranslation = !string.IsNullOrEmpty(fault.TextTranslated) && fault.TextTranslated != fault.Text;
+                bool hasTranslation = !string.IsNullOrEmpty(fault.TextTranslated) &&
+                                      string.Compare(fault.TextTranslated.Trim(), fault.Text.Trim(), StringComparison.OrdinalIgnoreCase) != 0;
                 TextView text = Text(hasTranslation ? fault.TextTranslated : fault.Text, Resource.Style.ProText);
                 ((LinearLayout.LayoutParams)text.LayoutParameters).TopMargin = ProCommon.Dp(this, 4);
                 box.AddView(text);
@@ -566,16 +706,49 @@ namespace BmwDeepObd.Pro
                     TextView original = Text(fault.Text, Resource.Style.ProMuted);
                     original.SetTypeface(original.Typeface, Android.Graphics.TypefaceStyle.Italic);
                     box.AddView(original);
-                    if (ActivityCommon.SelectedTranslator == ActivityCommon.TranslatorType.MlKitOnDevice)
-                    {
-                        TextView note = Text(GetString(Resource.String.pro_translated_on_device), Resource.Style.ProLabel);
-                        ((LinearLayout.LayoutParams)note.LayoutParameters).TopMargin = ProCommon.Dp(this, 6);
-                        box.AddView(note);
-                    }
+                }
+
+                string present = !string.IsNullOrWhiteSpace(fault.PresentTranslated) ? fault.PresentTranslated : fault.Present;
+                if (!string.IsNullOrWhiteSpace(present))
+                {
+                    AddDetailRow(box, GetString(Resource.String.pro_fault_status), present, true);
+                }
+
+                foreach (FaultDetail detail in fault.Details)
+                {
+                    AddDetailRow(box, detail.Label, detail.Value, false);
+                }
+
+                if (hasTranslation && ActivityCommon.SelectedTranslator == ActivityCommon.TranslatorType.MlKitOnDevice)
+                {
+                    TextView note = Text(GetString(Resource.String.pro_translated_on_device), Resource.Style.ProLabel);
+                    ((LinearLayout.LayoutParams)note.LayoutParameters).TopMargin = ProCommon.Dp(this, 8);
+                    box.AddView(note);
                 }
 
                 details.AddView(box);
             }
+        }
+
+        private void AddDetailRow(LinearLayout box, string label, string value, bool first)
+        {
+            LinearLayout row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent);
+            rowParams.TopMargin = ProCommon.Dp(this, first ? 10 : 4);
+            row.LayoutParameters = rowParams;
+
+            TextView labelView = new TextView(this, null, 0, Resource.Style.ProMuted) { Text = label };
+            labelView.TextSize = 13;
+            labelView.LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f);
+            TextView valueView = new TextView(this, null, 0, Resource.Style.ProText) { Text = value };
+            valueView.TextSize = 13;
+            valueView.Gravity = GravityFlags.End;
+            LinearLayout.LayoutParams valueParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1.2f);
+            valueParams.LeftMargin = ProCommon.Dp(this, 8);
+            valueView.LayoutParameters = valueParams;
+            row.AddView(labelView);
+            row.AddView(valueView);
+            box.AddView(row);
         }
 
         private void SaveReport()
@@ -634,12 +807,17 @@ namespace BmwDeepObd.Pro
                         sb.Append(fault.Text);
                     }
 
-                    if (!string.IsNullOrEmpty(fault.Present))
+                    sb.AppendLine();
+                    string present = !string.IsNullOrWhiteSpace(fault.PresentTranslated) ? fault.PresentTranslated : fault.Present;
+                    if (!string.IsNullOrWhiteSpace(present))
                     {
-                        sb.Append(" (").Append(fault.Present).Append(')');
+                        sb.Append("      Status: ").AppendLine(present);
                     }
 
-                    sb.AppendLine();
+                    foreach (FaultDetail detail in fault.Details)
+                    {
+                        sb.Append("      ").Append(detail.Label).Append(": ").AppendLine(detail.Value);
+                    }
                 }
             }
 
