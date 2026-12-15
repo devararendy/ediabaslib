@@ -49,7 +49,7 @@ namespace BmwDeepObd.Pro
             _log.AppendLine("Deep OBD vehicle data " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
             _log.AppendLine(_profile?.Title + " " + _profile?.SubTitle);
 
-            Battery = Safe("battery", ReadBattery);
+            Battery = Safe("battery", () => ReadBattery(unreachableSgbds));
             Mileage = Safe("mileage", () => ReadMileage(unreachableSgbds));
             OilService = Safe("oil", () => ReadOilService(unreachableSgbds));
             _log.AppendLine(string.Format(CultureInfo.InvariantCulture, "=> mileage '{0}', battery '{1}', oil '{2}'", Mileage, Battery, OilService));
@@ -187,7 +187,7 @@ namespace BmwDeepObd.Pro
             return null;
         }
 
-        public string ReadBattery()
+        public string ReadBattery(ICollection<string> unreachableSgbds = null)
         {
             double? adapterVoltage = _session.AdapterVoltage;
             _log.AppendLine("adapter voltage: " + (adapterVoltage?.ToString(CultureInfo.InvariantCulture) ?? "-"));
@@ -196,7 +196,7 @@ namespace BmwDeepObd.Pro
                 return FormatVolt(adapterVoltage.Value);
             }
 
-            foreach (VehicleProfile.EcuEntry ecu in EcusForGroups(BatteryGroups, null))
+            foreach (VehicleProfile.EcuEntry ecu in EcusForGroups(BatteryGroups, unreachableSgbds))
             {
                 List<string> jobs = JobList(ecu.Sgbd);
                 List<Tuple<string, string>> candidates = new List<Tuple<string, string>>();
