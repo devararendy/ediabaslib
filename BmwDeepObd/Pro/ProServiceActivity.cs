@@ -250,6 +250,16 @@ namespace BmwDeepObd.Pro
             header.LayoutParameters = headerParams;
             _list.AddView(header);
 
+            if (_istaFunctions.Count > 0)
+            {
+                TextView hint = new TextView(this, null, 0, Resource.Style.ProMuted)
+                {
+                    Text = GetString(Resource.String.pro_ista_hint)
+                };
+                hint.SetPadding(0, ProCommon.Dp(this, 4), 0, 0);
+                _list.AddView(hint);
+            }
+
             if (functions.Count == 0)
             {
                 TextView empty = new TextView(this, null, 0, Resource.Style.ProMuted)
@@ -286,14 +296,36 @@ namespace BmwDeepObd.Pro
 
                 foreach (ProIstaFunctions.IstaFunction function in group.OrderBy(x => x.Category ?? string.Empty).ThenBy(x => x.Title))
                 {
-                    View item = AddItem(Resource.Drawable.pro_ic_wrench, function.Title,
-                        string.IsNullOrEmpty(function.Category) ? ecu.Name : function.Category, ecu.Name, true);
-                    ((LinearLayout.LayoutParams)item.LayoutParameters).MarginStart = ProCommon.Dp(this, 16);
-                    item.Click += (sender, args) => OpenIstaFunction(function);
+                    bool readOnly = function.ReadOnly;
+                    string sub = string.IsNullOrEmpty(function.Category) ? ecu.Name : function.Category;
+                    sub += " · " + GetString(readOnly ? Resource.String.pro_ista_read_only : Resource.String.pro_ista_writes);
+                    View item = AddItem(readOnly ? Resource.Drawable.pro_ic_search : Resource.Drawable.pro_ic_wrench, function.Title, sub, ecu.Name, true);
+                    LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams((LinearLayout.LayoutParams)item.LayoutParameters)
+                    {
+                        LeftMargin = ProCommon.Dp(this, 16)
+                    };
+                    item.LayoutParameters = itemParams;
+                    item.Click += (sender, args) => OpenIstaWizard(function);
+                    item.LongClick += (sender, args) => OpenIstaFunction(function);
                 }
             }
         }
 
+        private void OpenIstaWizard(ProIstaFunctions.IstaFunction function)
+        {
+            Intent intent = new Intent(this, typeof(ProServiceRunActivity));
+            _settings.PutExtras(intent);
+            intent.PutExtra(ProCommon.ExtraIstaTitle, function.Title);
+            intent.PutExtra(ProCommon.ExtraIstaEcuName, function.Ecu.Name);
+            intent.PutExtra(ProCommon.ExtraIstaSgbd, function.Sgbd);
+            intent.PutExtra(ProCommon.ExtraIstaGroupSgbd, function.Ecu.GroupSgbd);
+            intent.PutExtra(ProCommon.ExtraIstaJobs, function.JobList.ToArray());
+            StartActivityForResult(intent, RequestRun);
+        }
+
+        /// <summary>
+        /// Expert access (long press): the raw jobs in the EDIABAS tool.
+        /// </summary>
         private void OpenIstaFunction(ProIstaFunctions.IstaFunction function)
         {
             if (_settings.Interface == ActivityCommon.InterfaceType.None)
