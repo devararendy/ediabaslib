@@ -45,6 +45,11 @@ namespace BmwDeepObd.Pro
 
         private void Open()
         {
+            if (_disposed)
+            {   // never reopen the adapter after the screen has been closed
+                throw new ObjectDisposedException(nameof(ProSession));
+            }
+
             if (_ediabas != null)
             {
                 return;
