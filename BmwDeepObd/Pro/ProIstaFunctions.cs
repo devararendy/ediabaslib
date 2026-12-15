@@ -20,6 +20,7 @@ namespace BmwDeepObd.Pro
             public VehicleProfile.EcuEntry Ecu { get; set; }
             public string Sgbd { get; set; }
             public List<string> JobList { get; } = new List<string>();
+            public bool ReadOnly => JobList.All(x => ProServiceCatalog.IsReadOnlyJob(x.Split('#')[0]));
         }
 
         public static List<IstaFunction> Load(string bmwDir, VehicleProfile profile, string language)
