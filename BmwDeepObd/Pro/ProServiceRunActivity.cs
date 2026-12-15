@@ -602,6 +602,11 @@ namespace BmwDeepObd.Pro
 
         private void TestCommunication()
         {
+            if (_running || _session == null)
+            {
+                return;
+            }
+
             if (!_session.IsInterfaceSelected)
             {
                 _commState = CommState.Failed;
@@ -708,6 +713,11 @@ namespace BmwDeepObd.Pro
 
         private void RunJobs()
         {
+            if (_running || _session == null)
+            {   // a second tap on the confirm dialog must not write twice
+                return;
+            }
+
             List<ProServiceCatalog.ResolvedJob> jobs = _function.Flow == ProServiceCatalog.FlowType.Status ? _supportedJobs.Take(1).ToList() : JobsToRun();
             if (jobs.Count == 0)
             {

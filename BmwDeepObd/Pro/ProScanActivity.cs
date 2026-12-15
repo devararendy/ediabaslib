@@ -68,7 +68,8 @@ namespace BmwDeepObd.Pro
             public VehicleProfile.EcuEntry Ecu { get; }
             public ModuleState State { get; set; } = ModuleState.Pending;
             public string Message { get; set; }
-            public List<FaultEntry> Faults { get; } = new List<FaultEntry>();
+            // replaced as a whole by the scan thread, the UI only reads the published list
+            public List<FaultEntry> Faults { get; set; } = new List<FaultEntry>();
             public bool Expanded { get; set; }
         }
 
@@ -212,7 +213,7 @@ namespace BmwDeepObd.Pro
             {
                 module.State = ModuleState.Pending;
                 module.Message = null;
-                module.Faults.Clear();
+                module.Faults = new List<FaultEntry>();
             }
 
             _running = true;
@@ -326,6 +327,7 @@ namespace BmwDeepObd.Pro
                     return;
                 }
 
+                List<FaultEntry> faults = new List<FaultEntry>();
                 foreach (Dictionary<string, EdiabasNet.ResultData> resultDict in results)
                 {
                     long? code = ProSession.GetLong(resultDict, "F_ORT_NR");
@@ -342,12 +344,12 @@ namespace BmwDeepObd.Pro
                         Present = ProSession.GetString(resultDict, "F_VORHANDEN_TEXT"),
                     };
                     AddDetails(fault, new List<Dictionary<string, EdiabasNet.ResultData>> { resultDict });
-                    module.Faults.Add(fault);
+                    faults.Add(fault);
                 }
 
-                if (module.Faults.Count > 0 && session.HasJob(module.Ecu.Sgbd, "FS_LESEN_DETAIL"))
+                if (faults.Count > 0 && session.HasJob(module.Ecu.Sgbd, "FS_LESEN_DETAIL"))
                 {
-                    foreach (FaultEntry fault in module.Faults)
+                    foreach (FaultEntry fault in faults)
                     {
                         if (_stopRequested)
                         {
@@ -358,7 +360,8 @@ namespace BmwDeepObd.Pro
                     }
                 }
 
-                module.State = module.Faults.Count > 0 ? ModuleState.Faults : ModuleState.Ok;
+                module.Faults = faults;
+                module.State = faults.Count > 0 ? ModuleState.Faults : ModuleState.Ok;
             }
             catch (Exception ex)
             {
