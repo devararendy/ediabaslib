@@ -698,57 +698,12 @@ namespace BmwDeepObd.Pro
         {
             try
             {
-                double? adapterVoltage = session.AdapterVoltage;
-                if (adapterVoltage.HasValue && adapterVoltage.Value > 5.0 && adapterVoltage.Value < 20.0)
-                {
-                    return string.Format(CultureInfo.InvariantCulture, "{0:0.0} V", adapterVoltage.Value);
-                }
-
-                VehicleProfile.EcuEntry dme = profile?.FindByGroup("D_MOTOR") ?? profile?.FindByGroup("G_MOTOR");
-                if (dme == null)
-                {
-                    return null;
-                }
-
-                const string voltageJob = "STATUS_UBATT";
-                if (!session.HasJob(dme.Sgbd, voltageJob))
-                {
-                    return null;
-                }
-
-                List<Dictionary<string, EdiabasNet.ResultData>> results = session.RunJob(dme.Sgbd, voltageJob, string.Empty);
-                if (!ProSession.IsJobOk(results))
-                {
-                    return null;
-                }
-
-                foreach (Dictionary<string, EdiabasNet.ResultData> resultDict in results)
-                {
-                    foreach (KeyValuePair<string, EdiabasNet.ResultData> entry in resultDict)
-                    {
-                        if (!entry.Key.Contains("UBATT", StringComparison.OrdinalIgnoreCase) || !entry.Key.EndsWith("_WERT", StringComparison.OrdinalIgnoreCase))
-                        {
-                            continue;
-                        }
-
-                        double? value = ProSession.GetDouble(resultDict, entry.Key);
-                        if (value.HasValue)
-                        {
-                            double volts = value.Value > 100 ? value.Value / 1000.0 : value.Value;
-                            if (volts > 5.0 && volts < 20.0)
-                            {
-                                return string.Format(CultureInfo.InvariantCulture, "{0:0.0} V", volts);
-                            }
-                        }
-                    }
-                }
+                return new ProVehicleData(session, profile).ReadBattery();
             }
             catch (Exception)
             {
-                // ignored
+                return null;
             }
-
-            return null;
         }
 
         private void RunJobs()
