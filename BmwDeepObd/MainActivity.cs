@@ -3559,6 +3559,11 @@ namespace BmwDeepObd
                             StopEdiabasThread(false);
                         }
                     }
+
+                    if (_activityActive)
+                    {   // the dashboard shows that the adapter is gone
+                        UpdateDisplay();
+                    }
                     break;
 
                 case ActivityCommon.CertificateAction:
@@ -8052,6 +8057,7 @@ namespace BmwDeepObd
             bool homeVisible = _proHome.Update(new ProHomeController.HomeState
             {
                 Interface = _activityCommon.SelectedInterface,
+                AdapterAvailable = _activityCommon.IsInterfaceAvailable(_instanceData.SimulationPath, true),
                 CommActive = commActive,
                 ShowHome = !commActive || _proHomeRequested,
                 ConfigFile = _instanceData.ConfigFileName,
@@ -8200,6 +8206,13 @@ namespace BmwDeepObd
             if (jobReader == null || jobReader.PageList.Count == 0 || string.IsNullOrEmpty(_instanceData.ConfigFileName))
             {
                 StartXmlTool();
+                return;
+            }
+
+            if (!_activityCommon.IsInterfaceAvailable(_instanceData.SimulationPath, true))
+            {
+                Toast.MakeText(this, _activityCommon.SelectedInterface == ActivityCommon.InterfaceType.Ftdi
+                    ? Resource.String.pro_adapter_usb_missing : Resource.String.pro_adapter_unavailable, ToastLength.Long)?.Show();
                 return;
             }
 

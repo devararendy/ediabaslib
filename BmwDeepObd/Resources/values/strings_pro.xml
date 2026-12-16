@@ -169,4 +169,8 @@
   <string name="pro_live_connected_title">Live data is connected</string>
   <string name="pro_live_connected_question">Diagnose and service functions need the connection to the vehicle. Disconnect live data and continue?</string>
   <string name="pro_disconnect_continue">Disconnect</string>
+  <string name="pro_status_usb_missing">{0} · Adapter not found</string>
+  <string name="pro_status_unavailable">{0} · Not available</string>
+  <string name="pro_adapter_usb_missing">The USB adapter is not plugged in (or the USB permission was not granted).</string>
+  <string name="pro_adapter_unavailable">The adapter is not available. Check Bluetooth or the network connection.</string>
 </resources>

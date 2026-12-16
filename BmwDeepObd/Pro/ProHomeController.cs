@@ -18,6 +18,8 @@ namespace BmwDeepObd.Pro
         {
             public ActivityCommon.InterfaceType Interface { get; set; }
             public bool CommActive { get; set; }
+            // the adapter can be used now (USB adapter plugged in with permission, Bluetooth on, network connected)
+            public bool AdapterAvailable { get; set; } = true;
             public bool ShowHome { get; set; }
             public string ConfigFile { get; set; }
             public string AppDataDir { get; set; }
@@ -140,6 +142,15 @@ namespace BmwDeepObd.Pro
             {
                 _chipText.Text = _activity.GetString(Resource.String.pro_status_no_adapter);
                 _chipDot.SetColorFilter(ProCommon.GetColor(_activity, Resource.Color.pro_faint));
+                return;
+            }
+
+            if (!state.AdapterAvailable)
+            {
+                int textRes = state.Interface == ActivityCommon.InterfaceType.Ftdi ? Resource.String.pro_status_usb_missing : Resource.String.pro_status_unavailable;
+                _chipText.Text = string.Format(_activity.GetString(textRes), interfaceName);
+                _chipText.SetTextColor(ProCommon.GetColor(_activity, Resource.Color.pro_danger));
+                _chipDot.SetColorFilter(ProCommon.GetColor(_activity, Resource.Color.pro_danger));
                 return;
             }
 
