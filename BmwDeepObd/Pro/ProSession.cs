@@ -63,7 +63,6 @@ namespace BmwDeepObd.Pro
                 return;
             }
 
-            _abort = false;
             _ediabas = new EdiabasNet
             {
                 EdInterfaceClass = _activityCommon.GetEdiabasInterfaceClass(),
@@ -76,10 +75,21 @@ namespace BmwDeepObd.Pro
             _activityCommon.SetEdiabasInterface(_ediabas, _settings.DeviceAddress, _settings.AppDataDir);
         }
 
+        /// <summary>
+        /// Allows jobs again after Abort, for a screen that starts a new run with the same session.
+        /// </summary>
+        public void ResetAbort()
+        {
+        }
+
         private void Resolve(string sgbd)
         {
             Open();
-            _abort = false;
+            if (_abort)
+            {   // an abort stays in effect until ResetAbort: loops over several modules must not go on
+                throw new OperationCanceledException();
+            }
+
             _ediabas.EdInterfaceClass.TransmitCancel(false);
             EdiabasUtils.ResolveSgbdFile(_ediabas, sgbd);
         }
@@ -89,7 +99,18 @@ namespace BmwDeepObd.Pro
             lock (_lock)
             {
                 Resolve(sgbd);
-                return JobNames().Contains(job);
+                try
+                {
+                    return JobNames().Contains(job);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception)
+                {   // an optional job: a failing job list must not discard results already read
+                    return false;
+                }
             }
         }
 

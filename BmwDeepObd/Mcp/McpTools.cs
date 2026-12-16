@@ -908,6 +908,11 @@ namespace BmwDeepObd.Mcp
                     module["status"] = faults.Count > 0 ? "faults" : "ok";
                     module["faults"] = faults;
                 }
+                catch (OperationCanceledException)
+                {
+                    throw new ToolException("Stopped on the device after " + modules.Count.ToString(CultureInfo.InvariantCulture) + " of " +
+                                            targets.Count.ToString(CultureInfo.InvariantCulture) + " control units.");
+                }
                 catch (Exception ex)
                 {
                     module["status"] = "no_response";
@@ -1276,6 +1281,12 @@ namespace BmwDeepObd.Mcp
                 {
                     List<Dictionary<string, EdiabasNet.ResultData>> jobResults = session.RunJob(target.Sgbd, "FS_LOESCHEN", string.Empty);
                     entry["job_status"] = ProSession.JobStatus(jobResults);
+                }
+                catch (OperationCanceledException)
+                {   // never go on clearing after a stop
+                    McpServer.AddLog(client, "Clearing stopped after " + results.Count.ToString(CultureInfo.InvariantCulture) + " control unit(s)", true);
+                    throw new ToolException("Stopped on the device. Cleared before the stop: " +
+                                            (results.Count == 0 ? "none" : string.Join(", ", results.Select(x => x?["ecu"]?.GetValue<string>()))) + ".");
                 }
                 catch (Exception ex)
                 {

@@ -106,6 +106,21 @@ namespace BmwDeepObd.Pro
             }
         }
 
+        /// <summary>
+        /// Opening a module checks it again: the ignition or the vehicle may have changed since the last check.
+        /// </summary>
+        private void ForgetCheck(VehicleProfile.EcuEntry ecu)
+        {
+            lock (EcuChecks)
+            {
+                string key = CheckKey(ecu);
+                if (EcuChecks.TryGetValue(key, out EcuCheck check) && !check.Running)
+                {
+                    EcuChecks.Remove(key);
+                }
+            }
+        }
+
         private static string JobName(string jobEntry)
         {
             return jobEntry.Split('#')[0].Trim();
@@ -431,6 +446,7 @@ namespace BmwDeepObd.Pro
                     if (!_expandedEcus.Remove(ecu.Sgbd))
                     {
                         _expandedEcus.Add(ecu.Sgbd);
+                        ForgetCheck(ecu);
                         StartEcuCheck(ecu, groupFunctions.SelectMany(x => x.JobList).Select(JobName).ToList());
                     }
 
