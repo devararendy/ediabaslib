@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Threading;
 using EdiabasLib;
 
 namespace BmwDeepObd.Pro
@@ -17,6 +18,12 @@ namespace BmwDeepObd.Pro
         private EdiabasNet _ediabas;
         private volatile bool _abort;
         private bool _disposed;
+        private static int _openCount;
+
+        /// <summary>
+        /// Number of sessions that currently hold the adapter (screens and MCP calls).
+        /// </summary>
+        public static int OpenCount => Volatile.Read(ref _openCount);
 
         public ProSession(ActivityCommon activityCommon, ProCommon.CommSettings settings)
         {
@@ -62,6 +69,7 @@ namespace BmwDeepObd.Pro
                 EdInterfaceClass = _activityCommon.GetEdiabasInterfaceClass(),
                 AbortJobFunc = () => _abort
             };
+            Interlocked.Increment(ref _openCount);
             _ediabas.SetConfigProperty("EcuPath", _settings.EcuDir);
             string simulationDir = _settings.Interface == ActivityCommon.InterfaceType.Simulation ? _settings.SimulationDir : null;
             EdiabasUtils.SetEdiabasConfigProperties(_ediabas, null, simulationDir);
@@ -146,6 +154,44 @@ namespace BmwDeepObd.Pro
                 {
                     _ediabas.NoInitForVJobs = noInit;
                 }
+            }
+        }
+
+        /// <summary>
+        /// Runs a virtual EDIABAS job (_JOBS, _JOBCOMMENTS, _ARGUMENTS, _RESULTS, ...) without the init job of the SGBD.
+        /// </summary>
+        public List<Dictionary<string, EdiabasNet.ResultData>> RunVirtualJob(string sgbd, string job, string args, out string variant)
+        {
+            lock (_lock)
+            {
+                Resolve(sgbd);
+                variant = System.IO.Path.GetFileNameWithoutExtension(_ediabas.SgbdFileName ?? sgbd);
+                bool noInit = _ediabas.NoInitForVJobs;
+                try
+                {
+                    _ediabas.ArgString = args ?? string.Empty;
+                    _ediabas.ArgBinaryStd = null;
+                    _ediabas.ResultsRequests = string.Empty;
+                    _ediabas.NoInitForVJobs = true;
+                    _ediabas.ExecuteJob(job);
+                    return new List<Dictionary<string, EdiabasNet.ResultData>>(_ediabas.ResultSets ?? new List<Dictionary<string, EdiabasNet.ResultData>>());
+                }
+                finally
+                {
+                    _ediabas.NoInitForVJobs = noInit;
+                }
+            }
+        }
+
+        /// <summary>
+        /// SGBD the control unit was identified as (variant), resolves the control unit if required.
+        /// </summary>
+        public string ResolveVariant(string sgbd)
+        {
+            lock (_lock)
+            {
+                Resolve(sgbd);
+                return System.IO.Path.GetFileNameWithoutExtension(_ediabas.SgbdFileName ?? sgbd);
             }
         }
 
@@ -317,6 +363,11 @@ namespace BmwDeepObd.Pro
                 catch (Exception)
                 {
                     // ignored
+                }
+
+                if (_ediabas != null)
+                {
+                    Interlocked.Decrement(ref _openCount);
                 }
 
                 _ediabas = null;
