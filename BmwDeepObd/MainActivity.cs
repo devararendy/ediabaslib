@@ -8065,7 +8065,7 @@ namespace BmwDeepObd
                 _proLiveDataPending = false;
             }
 
-            McpTools.CommSettings = GetProCommSettings();
+            McpTools.UpdateCommSettings(this, GetProCommSettings());
             bool homeVisible = _proHome.Update(new ProHomeController.HomeState
             {
                 Interface = _activityCommon.SelectedInterface,
@@ -8177,7 +8177,7 @@ namespace BmwDeepObd
             {
                 if (_instanceData != null && !string.IsNullOrEmpty(_instanceData.AppDataPath))
                 {
-                    McpTools.CommSettings = GetProCommSettings();
+                    McpTools.UpdateCommSettings(this, GetProCommSettings());
                 }
 
                 if (!McpServer.IsRunning && McpConfig.Load(this).Enabled)
