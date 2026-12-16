@@ -63,6 +63,7 @@ namespace BmwDeepObd.Pro
         private readonly Dictionary<string, string> _jobLabels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private bool _istaReadOnly;
         private List<ProServiceCatalog.ResolvedJob> _needsArgsJobs = new List<ProServiceCatalog.ResolvedJob>();
+        private string _variant;
 
         // result names that are part of every EDIABAS job and say nothing about the function
         private static readonly HashSet<string> SystemResults = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -655,7 +656,7 @@ namespace BmwDeepObd.Pro
                 List<ProServiceCatalog.ResolvedJob> skipped = _jobs.Where(x => !_supportedJobs.Contains(x) && !_needsArgsJobs.Contains(x)).ToList();
                 if (skipped.Count > 0)
                 {
-                    TextView skippedText = Text(string.Format(GetString(Resource.String.pro_ista_skipped), skipped.Count,
+                    TextView skippedText = Text(string.Format(GetString(Resource.String.pro_ista_skipped), skipped.Count, _variant ?? "-",
                         string.Join(", ", skipped.Select(x => x.Job).Distinct())), Resource.Style.ProMuted);
                     ((LinearLayout.LayoutParams)skippedText.LayoutParameters).TopMargin = ProCommon.Dp(this, 12);
                     _content.AddView(skippedText);
@@ -787,6 +788,7 @@ namespace BmwDeepObd.Pro
                 string voltage = null;
                 List<ProServiceCatalog.ResolvedJob> supported = new List<ProServiceCatalog.ResolvedJob>();
                 List<ProServiceCatalog.ResolvedJob> needsArgs = new List<ProServiceCatalog.ResolvedJob>();
+                string missingVariant = null;
                 bool isIsta = _function.IsIsta;
                 try
                 {
@@ -804,9 +806,18 @@ namespace BmwDeepObd.Pro
                         }
                         else
                         {
+                            HashSet<string> missing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                            string variant = null;
+                            foreach (IGrouping<VehicleProfile.EcuEntry, ProServiceCatalog.ResolvedJob> ecuJobs in jobs.GroupBy(x => x.Ecu))
+                            {
+                                missing.UnionWith(session.GetMissingJobs(ecuJobs.Key.Sgbd, ecuJobs.Select(x => x.Job), out string ecuVariant));
+                                variant ??= ecuVariant;
+                            }
+
+                            missingVariant = variant;
                             foreach (ProServiceCatalog.ResolvedJob job in jobs)
                             {
-                                if (!session.HasJob(job.Ecu.Sgbd, job.Job))
+                                if (missing.Contains(job.Job))
                                 {
                                     continue;
                                 }
@@ -825,7 +836,8 @@ namespace BmwDeepObd.Pro
                             {
                                 message = needsArgs.Count > 0
                                     ? string.Format(GetString(Resource.String.pro_ista_needs_args), needsArgs.Count)
-                                    : GetString(Resource.String.pro_comm_not_supported);
+                                    : string.Format(GetString(Resource.String.pro_comm_missing_jobs), missingVariant ?? firstEcu.Sgbd,
+                                        string.Join(", ", jobs.Select(x => x.Job).Distinct(StringComparer.OrdinalIgnoreCase)));
                             }
                             else
                             {
@@ -852,6 +864,7 @@ namespace BmwDeepObd.Pro
                     _running = false;
                     _supportedJobs = supported;
                     _needsArgsJobs = needsArgs;
+                    _variant = missingVariant;
                     _commState = ok ? CommState.Ok : CommState.Failed;
                     _commMessage = message;
                     if (!string.IsNullOrEmpty(voltage))
