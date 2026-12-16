@@ -7353,6 +7353,7 @@ namespace BmwDeepObd
                 AppDataDir = _instanceData.AppDataPath,
             });
 
+            UpdateConnectButtonVisibility(homeVisible);
             JobReader jobReader = ActivityCommon.JobReader;
             if (homeVisible)
             {
@@ -7362,6 +7363,72 @@ namespace BmwDeepObd
             {
                 _tabLayout.Visibility = ViewStates.Visible;
             }
+        }
+
+        /// <summary>
+        /// The connect button belongs to the live data pages: the dashboard shows the connection on the live data tile.
+        /// </summary>
+        private void UpdateConnectButtonVisibility(bool homeVisible)
+        {
+            ToggleButton button = _connectButtonInfo.Button;
+            if (button == null)
+            {
+                return;
+            }
+
+            View actionView = button.Parent as View ?? button;
+            actionView.Visibility = homeVisible ? ViewStates.Gone : ViewStates.Visible;
+        }
+
+        /// <summary>
+        /// Diagnose and service need the adapter: offer to stop the live data connection first, then continue.
+        /// </summary>
+        private bool DisconnectLiveDataFirst(Action continueAction)
+        {
+            if (!IsCommActive())
+            {
+                return false;
+            }
+
+            new AlertDialog.Builder(this)
+                .SetTitle(Resource.String.pro_live_connected_title)
+                .SetMessage(Resource.String.pro_live_connected_question)
+                .SetPositiveButton(Resource.String.pro_disconnect_continue, (sender, args) =>
+                {
+                    _proLiveDataPending = false;
+                    _proHomeRequested = true;
+                    ConnectAction(_connectButtonInfo.Button, new ConnectActionArgs(ConnectActionArgs.ConnectSource.Manual));
+                    WaitForDisconnect(continueAction, 0);
+                })
+                .SetNegativeButton(Resource.String.button_abort, (sender, args) => { })
+                .Show();
+            return true;
+        }
+
+        private void WaitForDisconnect(Action continueAction, int attempt)
+        {
+            new Handler(Looper.MainLooper).PostDelayed(() =>
+            {
+                if (_activityCommon == null)
+                {
+                    return;
+                }
+
+                if (!IsCommActive())
+                {
+                    continueAction();
+                    return;
+                }
+
+                if (attempt < 50)
+                {   // up to 15 s for the communication thread to stop
+                    WaitForDisconnect(continueAction, attempt + 1);
+                }
+                else
+                {
+                    Toast.MakeText(this, Resource.String.pro_disconnect_first, ToastLength.Long)?.Show();
+                }
+            }, 300);
         }
 
         private ProCommon.CommSettings GetProCommSettings()
@@ -7386,9 +7453,8 @@ namespace BmwDeepObd
         {
             try
             {
-                if (IsCommActive())
+                if (DisconnectLiveDataFirst(() => StartProActivity(activityType, request)))
                 {
-                    Toast.MakeText(this, Resource.String.pro_disconnect_first, ToastLength.Long)?.Show();
                     return;
                 }
 
@@ -8470,6 +8536,10 @@ namespace BmwDeepObd
                 button.Checked = activityMain._connectButtonInfo.Checked;
                 button.Enabled = activityMain._connectButtonInfo.Enabled;
                 activityMain._connectButtonInfo.Button = button;
+                if (activityMain._proHome != null && activityMain._proHome.Visible)
+                {
+                    view.Visibility = ViewStates.Gone;
+                }
 
                 return view;
             }
