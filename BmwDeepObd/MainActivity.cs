@@ -1359,6 +1359,9 @@ namespace BmwDeepObd
                 {
                     MenuItemCompat.SetActionProvider(actionProviderConnect, new ConnectActionProvider(this));
                 }
+
+                // the connect button belongs to the live data pages, the dashboard shows the connection on the live data tile
+                actionProviderConnect.SetVisible(!IsProHomeVisible());
             }
 
             IMenuItem manufacturerMenu = menu.FindItem(Resource.Id.menu_manufacturer);
@@ -8072,14 +8075,17 @@ namespace BmwDeepObd
         /// </summary>
         private void UpdateConnectButtonVisibility(bool homeVisible)
         {
-            ToggleButton button = _connectButtonInfo.Button;
-            if (button == null)
+            IMenuItem connectItem = _optionsMenu?.FindItem(Resource.Id.menu_action_provider_connect);
+            if (connectItem != null && connectItem.IsVisible == homeVisible)
             {
-                return;
+                connectItem.SetVisible(!homeVisible);
+                InvalidateOptionsMenu();
             }
+        }
 
-            View actionView = button.Parent as View ?? button;
-            actionView.Visibility = homeVisible ? ViewStates.Gone : ViewStates.Visible;
+        private bool IsProHomeVisible()
+        {
+            return _proHome != null && _proHome.Visible;
         }
 
         /// <summary>
@@ -9260,10 +9266,6 @@ namespace BmwDeepObd
                 button.Checked = activityMain._connectButtonInfo.Checked;
                 button.Enabled = activityMain._connectButtonInfo.Enabled;
                 activityMain._connectButtonInfo.Button = button;
-                if (activityMain._proHome != null && activityMain._proHome.Visible)
-                {
-                    view.Visibility = ViewStates.Gone;
-                }
 
                 return view;
             }
