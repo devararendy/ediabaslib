@@ -92,6 +92,7 @@
   <string name="pro_comm_testing">Testing communication…</string>
   <string name="pro_comm_ok">Control unit responds</string>
   <string name="pro_comm_failed">Communication failed</string>
+  <string name="pro_comm_unsupported">Not supported by this control unit</string>
   <string name="pro_comm_test">Test communication</string>
   <string name="pro_comm_retry">Test again</string>
   <string name="pro_comm_no_interface">No adapter selected. Select an adapter in the main menu first.</string>
@@ -164,7 +165,7 @@
   <string name="pro_ista_group_checked">{0} of {1} supported · {2}</string>
   <string name="pro_ista_check_failed">Not checked: {0}</string>
   <string name="pro_ista_not_supported">Not supported by this car ({0})</string>
-  <string name="pro_comm_missing_jobs">{0} does not have: {1}</string>
+  <string name="pro_comm_missing_jobs">{0} answered, but does not have: {1}</string>
   <string name="pro_tile_live_connected">Connected · tap to open</string>
   <string name="pro_live_connected_title">Live data is connected</string>
   <string name="pro_live_connected_question">Diagnose and service functions need the connection to the vehicle. Disconnect live data and continue?</string>
