@@ -1053,8 +1053,8 @@ namespace BmwDeepObd.Pro
                         if (!ok)
                         {
                             allOk = false;
-                            if (isIsta && !ProServiceCatalog.IsReadOnlyJob(job.Job) && jobIndex < jobs.Count - 1)
-                            {   // never continue writing after a failed write step
+                            if (isIsta && jobs.Skip(jobIndex + 1).Any(x => !ProServiceCatalog.IsReadOnlyJob(x.Job)))
+                            {   // never go on writing after a failed step: a failed read is often the check before the write
                                 log.Add(string.Format(GetString(Resource.String.pro_ista_stopped), jobs.Count - jobIndex - 1));
                                 break;
                             }
