@@ -155,9 +155,18 @@
   <string name="pro_ista_steps">Steps of the procedure</string>
   <string name="pro_ista_steps_read">{0} read step(s), nothing is changed in the vehicle</string>
   <string name="pro_ista_steps_write">{0} step(s), arguments from the ISTA database</string>
-  <string name="pro_ista_skipped">{0} step(s) skipped, not offered by this control unit: {1}</string>
+  <string name="pro_ista_skipped">{0} step(s) skipped, {1} does not have: {2}</string>
   <string name="pro_ista_stopped">Stopped: the remaining {0} step(s) were not run</string>
   <string name="pro_ista_hint">Tap a function for the guided run, long press for the EDIABAS tool.</string>
   <string name="pro_warn_ista">This ISTA procedure writes to the control unit. Only run it when the repair or part replacement it belongs to is done. The steps run in order and stop at the first failed write step.</string>
   <string name="pro_ista_needs_args">{0} write step(s) need values that the ISTA database does not contain and are not run. Long press the function in the list to run them with values in the EDIABAS tool.</string>
+  <string name="pro_ista_checking">Checking which functions this car supports…</string>
+  <string name="pro_ista_group_checked">{0} of {1} supported · {2}</string>
+  <string name="pro_ista_check_failed">Not checked: {0}</string>
+  <string name="pro_ista_not_supported">Not supported by this car ({0})</string>
+  <string name="pro_comm_missing_jobs">{0} does not have: {1}</string>
+  <string name="pro_tile_live_connected">Connected · tap to open</string>
+  <string name="pro_live_connected_title">Live data is connected</string>
+  <string name="pro_live_connected_question">Diagnose and service functions need the connection to the vehicle. Disconnect live data and continue?</string>
+  <string name="pro_disconnect_continue">Disconnect</string>
 </resources>
