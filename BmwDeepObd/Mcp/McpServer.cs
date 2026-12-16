@@ -72,6 +72,61 @@ namespace BmwDeepObd.Mcp
             editor.Apply();
         }
 
+        private const string CommPrefsName = "pro_mcp_comm";
+
+        /// <summary>
+        /// Stores the communication settings of the app, so that the service can work after Android restarted it
+        /// without the main screen.
+        /// </summary>
+        public static void SaveCommSettings(Context context, BmwDeepObd.Pro.ProCommon.CommSettings settings)
+        {
+            ISharedPreferencesEditor editor = context.GetSharedPreferences(CommPrefsName, FileCreationMode.Private)?.Edit();
+            if (editor == null || settings == null)
+            {
+                return;
+            }
+
+            editor.PutString("app_data_dir", settings.AppDataDir);
+            editor.PutString("ecu_dir", settings.EcuDir);
+            editor.PutString("bmw_dir", settings.BmwDir);
+            editor.PutString("config_file", settings.ConfigFile);
+            editor.PutString("simulation_dir", settings.SimulationDir);
+            editor.PutInt("interface", (int)settings.Interface);
+            editor.PutString("device_name", settings.DeviceName);
+            editor.PutString("device_address", settings.DeviceAddress);
+            editor.PutString("enet_ip", settings.EnetIp);
+            editor.PutString("elm_wifi_ip", settings.ElmWifiIp);
+            editor.PutString("deep_obd_wifi_ip", settings.DeepObdWifiIp);
+            editor.PutInt("manufacturer", (int)ActivityCommon.SelectedManufacturer);
+            editor.Apply();
+        }
+
+        public static BmwDeepObd.Pro.ProCommon.CommSettings LoadCommSettings(Context context, out ActivityCommon.ManufacturerType manufacturer)
+        {
+            ISharedPreferences prefs = context.GetSharedPreferences(CommPrefsName, FileCreationMode.Private);
+            manufacturer = ActivityCommon.ManufacturerType.Bmw;
+            if (prefs == null || string.IsNullOrEmpty(prefs.GetString("app_data_dir", null)))
+            {
+                return null;
+            }
+
+            manufacturer = (ActivityCommon.ManufacturerType)prefs.GetInt("manufacturer", (int)ActivityCommon.ManufacturerType.Bmw);
+            return new BmwDeepObd.Pro.ProCommon.CommSettings
+            {
+                AppDataDir = prefs.GetString("app_data_dir", null),
+                EcuDir = prefs.GetString("ecu_dir", null),
+                BmwDir = prefs.GetString("bmw_dir", null),
+                ConfigFile = prefs.GetString("config_file", null),
+                SimulationDir = prefs.GetString("simulation_dir", null),
+                Interface = (ActivityCommon.InterfaceType)prefs.GetInt("interface", (int)ActivityCommon.InterfaceType.None),
+                DeviceName = prefs.GetString("device_name", null),
+                DeviceAddress = prefs.GetString("device_address", null),
+                EnetIp = prefs.GetString("enet_ip", null),
+                ElmWifiIp = prefs.GetString("elm_wifi_ip", null),
+                DeepObdWifiIp = prefs.GetString("deep_obd_wifi_ip", null),
+            };
+        }
+
         public static string NewToken()
         {
             byte[] data = RandomNumberGenerator.GetBytes(24);
