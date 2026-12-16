@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@color/pro_bg"
+    android:fitsSystemWindows="true">
+    <include layout="@layout/pro_header" />
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <!-- server -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp"
+                android:background="@drawable/pro_card_bg">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+                    <ImageView style="@style/ProIconBox" android:src="@drawable/pro_ic_chat" android:contentDescription="@null" />
+                    <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:orientation="vertical">
+                        <TextView style="@style/ProHeading" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/pro_mcp_server" />
+                        <TextView android:id="@+id/mcpStatus" style="@style/ProMuted" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" />
+                    </LinearLayout>
+                    <androidx.appcompat.widget.SwitchCompat android:id="@+id/mcpEnabled" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                </LinearLayout>
+                <TextView style="@style/ProMuted" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="@string/pro_mcp_intro" />
+            </LinearLayout>
+
+            <!-- connection -->
+            <TextView style="@style/ProLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:layout_marginStart="4dp" android:layout_marginBottom="6dp" android:text="@string/pro_mcp_connection" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp"
+                android:background="@drawable/pro_card_bg">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+                    <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical">
+                        <TextView style="@style/ProText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/pro_mcp_network" />
+                        <TextView style="@style/ProMuted" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="@string/pro_mcp_network_sub" />
+                    </LinearLayout>
+                    <androidx.appcompat.widget.SwitchCompat android:id="@+id/mcpNetwork" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                </LinearLayout>
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:orientation="horizontal" android:gravity="center_vertical">
+                    <TextView style="@style/ProText" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="@string/pro_mcp_port" />
+                    <EditText
+                        android:id="@+id/mcpPort"
+                        style="@style/ProMono"
+                        android:layout_width="110dp"
+                        android:layout_height="wrap_content"
+                        android:inputType="number"
+                        android:maxLength="5"
+                        android:gravity="end"
+                        android:imeOptions="actionDone"
+                        android:importantForAutofill="no" />
+                </LinearLayout>
+                <TextView style="@style/ProLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:text="@string/pro_mcp_addresses" />
+                <TextView android:id="@+id/mcpAddresses" style="@style/ProMono" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:textSize="13sp" android:textIsSelectable="true" />
+            </LinearLayout>
+
+            <!-- token -->
+            <TextView style="@style/ProLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:layout_marginStart="4dp" android:layout_marginBottom="6dp" android:text="@string/pro_mcp_token" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp"
+                android:background="@drawable/pro_card_bg">
+                <TextView android:id="@+id/mcpToken" style="@style/ProMono" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="13sp" android:textIsSelectable="true" />
+                <TextView style="@style/ProMuted" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="@string/pro_mcp_token_sub" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:orientation="horizontal">
+                    <Button android:id="@+id/mcpTokenNew" style="@style/ProButtonOutline" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:layout_marginEnd="10dp" android:text="@string/pro_mcp_token_new" />
+                    <Button android:id="@+id/mcpTokenCopy" style="@style/ProButtonOutline" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="@string/pro_mcp_copy" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- claude code -->
+            <TextView style="@style/ProLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:layout_marginStart="4dp" android:layout_marginBottom="6dp" android:text="@string/pro_mcp_client" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp"
+                android:background="@drawable/pro_card_bg">
+                <TextView style="@style/ProMuted" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/pro_mcp_client_sub" />
+                <TextView android:id="@+id/mcpCommand" style="@style/ProMono" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:padding="12dp" android:textSize="12sp" android:textIsSelectable="true" android:background="@drawable/pro_card2_bg" />
+                <Button android:id="@+id/mcpCommandCopy" style="@style/ProButtonOutline" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="@string/pro_mcp_copy_command" />
+            </LinearLayout>
+
+            <!-- safety -->
+            <TextView style="@style/ProLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:layout_marginStart="4dp" android:layout_marginBottom="6dp" android:text="@string/pro_mcp_safety" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:padding="16dp"
+                android:background="@drawable/pro_card_bg">
+                <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical">
+                    <TextView style="@style/ProText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/pro_mcp_writes" />
+                    <TextView style="@style/ProMuted" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="@string/pro_mcp_writes_sub" />
+                </LinearLayout>
+                <androidx.appcompat.widget.SwitchCompat android:id="@+id/mcpWrites" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <!-- activity -->
+            <TextView style="@style/ProLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:layout_marginStart="4dp" android:layout_marginBottom="6dp" android:text="@string/pro_mcp_activity" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp"
+                android:background="@drawable/pro_card_bg">
+                <TextView android:id="@+id/mcpLog" style="@style/ProMono" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="12sp" android:textIsSelectable="true" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>
