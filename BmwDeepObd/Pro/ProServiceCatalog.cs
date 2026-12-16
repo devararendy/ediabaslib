@@ -111,6 +111,24 @@ namespace BmwDeepObd.Pro
         {
             "STEUERN", "START", "STOP", "RESET", "RUECKSETZ", "LOESCH", "SCHREIB", "PROGRAMM", "CODIER", "INIT",
             "ABGLEICH", "EINLERN", "ANLERN", "SETZEN", "KALIBR", "FLASH", "WRITE", "CLEAR", "AKTIV", "ANSTEUER", "SPEICHER",
+            "ERASE", "ENABLE", "DISABLE", "UNLOCK", "TEACH", "VERRIEGEL", "ENTRIEGEL", "UEBERNEHM",
+        };
+
+        /// <summary>
+        /// Words that mark a write when a part of the job name (between "_") starts with them, e.g. SET_MODE, PROG_..., SPERREN.
+        /// Matched per part, so OFFSET or BLOCK do not count.
+        /// </summary>
+        private static readonly string[] WriteWordStarts =
+        {
+            "SET", "SETZE", "PROG", "LOCK", "SPERR", "FREIGEB", "AENDER", "ERSETZ",
+        };
+
+        /// <summary>
+        /// EDIABAS virtual jobs: they only read the SGBD file and never talk to the control unit.
+        /// </summary>
+        private static readonly string[] VirtualJobs =
+        {
+            "_JOBS", "_JOBCOMMENTS", "_ARGUMENTS", "_RESULTS", "_VERSIONINFO", "_TABLE", "_TABLES",
         };
 
         /// <summary>
@@ -124,15 +142,27 @@ namespace BmwDeepObd.Pro
             }
 
             string name = job.Trim().ToUpperInvariant();
-            bool read = name.StartsWith("STATUS_") || name.StartsWith("IDENT") || name.StartsWith("LESEN") ||
-                        name.EndsWith("_LESEN") || name.Contains("_LESEN_") || name.StartsWith("_");
+            if (VirtualJobs.Contains(name))
+            {
+                return true;
+            }
+
+            // other jobs that start with "_" are internal or development jobs of the SGBD: never treated as read only
+            bool read = !name.StartsWith("_") &&
+                        (name.StartsWith("STATUS_") || name.StartsWith("IDENT") || name.StartsWith("LESEN") ||
+                         name.EndsWith("_LESEN") || name.Contains("_LESEN_"));
             if (!read)
             {
                 return false;
             }
 
             string withoutRead = name.Replace("LESEN", string.Empty);
-            return !WriteKeywords.Any(x => withoutRead.Contains(x));
+            if (WriteKeywords.Any(x => withoutRead.Contains(x)))
+            {
+                return false;
+            }
+
+            return !name.Split('_').Any(part => WriteWordStarts.Any(x => part.StartsWith(x, StringComparison.Ordinal)));
         }
 
         /// <summary>
