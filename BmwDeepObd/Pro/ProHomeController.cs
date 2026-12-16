@@ -112,9 +112,25 @@ namespace BmwDeepObd.Pro
 
             _appDataDir = state.AppDataDir;
             UpdateChip(state);
+            UpdateLiveTile(state);
             UpdateVehicle(state);
             UpdateStats(state.ConfigFile);
             return true;
+        }
+
+        /// <summary>
+        /// The connection of the live data pages is shown on its tile (the connect button is only on the pages).
+        /// </summary>
+        private void UpdateLiveTile(HomeState state)
+        {
+            TextView liveSub = _root.FindViewById<TextView>(Resource.Id.homeTileLiveSub);
+            if (liveSub == null)
+            {
+                return;
+            }
+
+            liveSub.Text = _activity.GetString(state.CommActive ? Resource.String.pro_tile_live_connected : Resource.String.pro_tile_live_sub);
+            liveSub.SetTextColor(ProCommon.GetColor(_activity, state.CommActive ? Resource.Color.pro_ok_text : Resource.Color.pro_muted));
         }
 
         private void UpdateChip(HomeState state)

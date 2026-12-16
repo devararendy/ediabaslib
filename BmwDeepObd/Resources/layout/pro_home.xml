@@ -134,7 +134,7 @@
             android:focusable="true">
             <ImageView style="@style/ProIconBox" android:src="@drawable/pro_ic_chart" android:contentDescription="@null" />
             <TextView style="@style/ProHeading" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="@string/pro_tile_live" />
-            <TextView style="@style/ProMuted" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="@string/pro_tile_live_sub" />
+            <TextView android:id="@+id/homeTileLiveSub" style="@style/ProMuted" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="@string/pro_tile_live_sub" />
         </LinearLayout>
         <LinearLayout
             android:id="@+id/homeTileCoding"
