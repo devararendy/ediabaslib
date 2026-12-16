@@ -27,6 +27,23 @@ namespace BmwDeepObd.Pro
         private bool _loaded;
         private List<ProIstaFunctions.IstaFunction> _istaFunctions = new List<ProIstaFunctions.IstaFunction>();
         private readonly HashSet<string> _expandedEcus = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Which jobs of the ISTA procedures a control unit really offers, checked once per module and kept while the app runs.
+        /// </summary>
+        private class EcuCheck
+        {
+            public bool Running { get; set; }
+            public bool Responded { get; set; }
+            public string Variant { get; set; }
+            public string Error { get; set; }
+            public HashSet<string> Missing { get; set; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        private static readonly Dictionary<string, EcuCheck> EcuChecks = new Dictionary<string, EcuCheck>(StringComparer.OrdinalIgnoreCase);
+        private ActivityCommon _activityCommon;
+        private ProSession _checkSession;
+        private int _checksRunning;
         private ProServiceCatalog.Category _category = ProServiceCatalog.Category.All;
         private EditText _search;
         private LinearLayout _chips;
@@ -62,9 +79,121 @@ namespace BmwDeepObd.Pro
             _list = FindViewById<LinearLayout>(Resource.Id.proList);
             _search.TextChanged += (sender, args) => BuildList();
 
+            _activityCommon = new ActivityCommon(this);
             BuildChips();
             BuildList();
             LoadDatabase();
+        }
+
+        protected override void OnDestroy()
+        {
+            base.OnDestroy();
+            CloseCheckSession(null);
+            _activityCommon?.Dispose();
+            _activityCommon = null;
+        }
+
+        private string CheckKey(VehicleProfile.EcuEntry ecu)
+        {
+            return (_settings.ConfigFile ?? string.Empty) + "|" + _settings.Interface + "|" + ecu.Sgbd;
+        }
+
+        private EcuCheck GetCheck(VehicleProfile.EcuEntry ecu)
+        {
+            lock (EcuChecks)
+            {
+                return EcuChecks.TryGetValue(CheckKey(ecu), out EcuCheck check) ? check : null;
+            }
+        }
+
+        private static string JobName(string jobEntry)
+        {
+            return jobEntry.Split('#')[0].Trim();
+        }
+
+        /// <summary>
+        /// Reads once which jobs of the module's procedures the control unit offers (one identification of the control unit).
+        /// </summary>
+        private void StartEcuCheck(VehicleProfile.EcuEntry ecu, List<string> jobs)
+        {
+            if (_settings.Interface == ActivityCommon.InterfaceType.None || _activityCommon == null || jobs.Count == 0)
+            {
+                return;
+            }
+
+            EcuCheck check;
+            lock (EcuChecks)
+            {
+                string key = CheckKey(ecu);
+                if (EcuChecks.TryGetValue(key, out check) && (check.Running || check.Responded))
+                {
+                    return;
+                }
+
+                check = new EcuCheck { Running = true };
+                EcuChecks[key] = check;
+            }
+
+            _checkSession ??= new ProSession(_activityCommon, _settings);
+            ProSession session = _checkSession;
+            _checksRunning++;
+            Thread thread = new Thread(() =>
+            {
+                try
+                {
+                    check.Missing = session.GetMissingJobs(ecu.Sgbd, jobs, out string variant);
+                    check.Variant = variant;
+                    check.Responded = true;
+                }
+                catch (Exception ex)
+                {
+                    check.Error = ProSession.ShortError(ex);
+                }
+
+                check.Running = false;
+                RunOnUiThread(() =>
+                {
+                    _checksRunning--;
+                    if (_activityDestroyed)
+                    {
+                        return;
+                    }
+
+                    BuildList();
+                });
+            });
+            thread.Start();
+        }
+
+        /// <summary>
+        /// The service screens open their own connection: the check connection is closed first.
+        /// </summary>
+        private void CloseCheckSession(Action closed)
+        {
+            ProSession session = _checkSession;
+            _checkSession = null;
+            if (session == null)
+            {
+                closed?.Invoke();
+                return;
+            }
+
+            session.Abort();
+            Thread thread = new Thread(() =>
+            {
+                session.Dispose();
+                if (closed != null)
+                {
+                    RunOnUiThread(() =>
+                    {
+                        if (!_activityDestroyed)
+                        {
+                            closed();
+                        }
+                    });
+                }
+            });
+            thread.Start();
         }
 
         private string VehicleSubTitle()
@@ -275,8 +404,26 @@ namespace BmwDeepObd.Pro
             {
                 VehicleProfile.EcuEntry ecu = group.Key;
                 bool expanded = filter.Length > 0 || _expandedEcus.Contains(ecu.Sgbd);
-                View groupItem = AddItem(Resource.Drawable.pro_ic_code, ecu.Name,
-                    string.Format(GetString(Resource.String.pro_ista_group_sub), group.Count(), ecu.Sgbd), group.Count().ToString(), true);
+                EcuCheck check = GetCheck(ecu);
+                List<ProIstaFunctions.IstaFunction> groupFunctions = group.ToList();
+                string groupSub = string.Format(GetString(Resource.String.pro_ista_group_sub), groupFunctions.Count, ecu.Sgbd);
+                string groupTag = groupFunctions.Count.ToString();
+                if (check != null && check.Running)
+                {
+                    groupSub = GetString(Resource.String.pro_ista_checking);
+                }
+                else if (check != null && check.Responded)
+                {
+                    int supportedCount = groupFunctions.Count(x => IsSupported(x, check));
+                    groupSub = string.Format(GetString(Resource.String.pro_ista_group_checked), supportedCount, groupFunctions.Count, check.Variant);
+                    groupTag = supportedCount.ToString();
+                }
+                else if (check != null && check.Error != null)
+                {
+                    groupSub = string.Format(GetString(Resource.String.pro_ista_check_failed), check.Error);
+                }
+
+                View groupItem = AddItem(Resource.Drawable.pro_ic_code, ecu.Name, groupSub, groupTag, true);
                 ImageView chevron = (ImageView)((ViewGroup)groupItem).GetChildAt(((ViewGroup)groupItem).ChildCount - 1);
                 chevron.Rotation = expanded ? 90 : 0;
                 groupItem.Click += (sender, args) =>
@@ -284,6 +431,7 @@ namespace BmwDeepObd.Pro
                     if (!_expandedEcus.Remove(ecu.Sgbd))
                     {
                         _expandedEcus.Add(ecu.Sgbd);
+                        StartEcuCheck(ecu, groupFunctions.SelectMany(x => x.JobList).Select(JobName).ToList());
                     }
 
                     BuildList();
@@ -294,24 +442,60 @@ namespace BmwDeepObd.Pro
                     continue;
                 }
 
-                foreach (ProIstaFunctions.IstaFunction function in group.OrderBy(x => x.Category ?? string.Empty).ThenBy(x => x.Title))
+                bool checkedOk = check != null && check.Responded;
+                foreach (ProIstaFunctions.IstaFunction function in groupFunctions
+                             .OrderBy(x => checkedOk && !IsSupported(x, check) ? 1 : 0)
+                             .ThenBy(x => x.Category ?? string.Empty).ThenBy(x => x.Title))
                 {
                     bool readOnly = function.ReadOnly;
+                    bool supported = !checkedOk || IsSupported(function, check);
                     string sub = string.IsNullOrEmpty(function.Category) ? ecu.Name : function.Category;
-                    sub += " · " + GetString(readOnly ? Resource.String.pro_ista_read_only : Resource.String.pro_ista_writes);
-                    View item = AddItem(readOnly ? Resource.Drawable.pro_ic_search : Resource.Drawable.pro_ic_wrench, function.Title, sub, ecu.Name, true);
+                    if (supported)
+                    {
+                        sub += " · " + GetString(readOnly ? Resource.String.pro_ista_read_only : Resource.String.pro_ista_writes);
+                    }
+                    else
+                    {
+                        sub = string.Format(GetString(Resource.String.pro_ista_not_supported), check.Variant);
+                    }
+
+                    View item = AddItem(readOnly ? Resource.Drawable.pro_ic_search : Resource.Drawable.pro_ic_wrench, function.Title, sub,
+                        checkedOk ? (supported ? "✓ " + ecu.Name : "—") : ecu.Name, supported);
                     LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams((LinearLayout.LayoutParams)item.LayoutParameters)
                     {
                         LeftMargin = ProCommon.Dp(this, 16)
                     };
                     item.LayoutParameters = itemParams;
-                    item.Click += (sender, args) => OpenIstaWizard(function);
+                    item.Click += (sender, args) =>
+                    {
+                        if (!supported)
+                        {
+                            Toast.MakeText(this, string.Format(GetString(Resource.String.pro_comm_missing_jobs), check.Variant,
+                                string.Join(", ", function.JobList.Select(JobName).Distinct(StringComparer.OrdinalIgnoreCase))), ToastLength.Long)?.Show();
+                            return;
+                        }
+
+                        OpenIstaWizard(function);
+                    };
                     item.LongClick += (sender, args) => OpenIstaFunction(function);
                 }
             }
         }
 
+        /// <summary>
+        /// A procedure can run when the control unit offers at least one of its jobs (the wizard runs the offered ones).
+        /// </summary>
+        private static bool IsSupported(ProIstaFunctions.IstaFunction function, EcuCheck check)
+        {
+            return function.JobList.Select(JobName).Any(x => !check.Missing.Contains(x));
+        }
+
         private void OpenIstaWizard(ProIstaFunctions.IstaFunction function)
+        {
+            CloseCheckSession(() => StartIstaWizard(function));
+        }
+
+        private void StartIstaWizard(ProIstaFunctions.IstaFunction function)
         {
             Intent intent = new Intent(this, typeof(ProServiceRunActivity));
             _settings.PutExtras(intent);
@@ -338,7 +522,7 @@ namespace BmwDeepObd.Pro
                 .SetTitle(function.Title)
                 .SetMessage(string.Format(GetString(Resource.String.pro_ista_open_question), function.Ecu.Name, function.JobList.Count) + "\n\n" +
                             GetString(Resource.String.xml_tool_service_jobs_warning))
-                .SetPositiveButton(Resource.String.button_yes, (sender, args) => StartEdiabasTool(function))
+                .SetPositiveButton(Resource.String.button_yes, (sender, args) => CloseCheckSession(() => StartEdiabasTool(function)))
                 .SetNegativeButton(Resource.String.button_no, (sender, args) => { })
                 .Show();
         }
@@ -413,7 +597,7 @@ namespace BmwDeepObd.Pro
             Intent intent = new Intent(this, typeof(ProServiceRunActivity));
             _settings.PutExtras(intent);
             intent.PutExtra(ProCommon.ExtraFunctionId, function.Id);
-            StartActivityForResult(intent, RequestRun);
+            CloseCheckSession(() => StartActivityForResult(intent, RequestRun));
         }
 
         protected override void OnActivityResult(int requestCode, Android.App.Result resultCode, Intent data)

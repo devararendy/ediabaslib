@@ -86,6 +86,34 @@ namespace BmwDeepObd.Pro
         }
 
         /// <summary>
+        /// Resolves the control unit once and returns the jobs (upper case) that its SGBD does not offer.
+        /// The variant is the SGBD the control unit was identified as.
+        /// </summary>
+        public HashSet<string> GetMissingJobs(string sgbd, IEnumerable<string> jobs, out string variant)
+        {
+            lock (_lock)
+            {
+                Resolve(sgbd);
+                variant = System.IO.Path.GetFileNameWithoutExtension(_ediabas.SgbdFileName ?? sgbd);
+                HashSet<string> missing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (string job in jobs.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase))
+                {
+                    if (_abort)
+                    {
+                        throw new OperationCanceledException();
+                    }
+
+                    if (!_ediabas.IsJobExisting(job))
+                    {
+                        missing.Add(job.ToUpperInvariant());
+                    }
+                }
+
+                return missing;
+            }
+        }
+
+        /// <summary>
         /// Number of arguments the SGBD declares for a job (-1 if unknown).
         /// </summary>
         public int GetJobArgCount(string sgbd, string job)
