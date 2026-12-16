@@ -36,6 +36,7 @@ namespace BmwDeepObd.Pro
         private TextView _textToken;
         private TextView _textCommand;
         private TextView _textLog;
+        private TextView _textBattery;
         private bool _updating;
         private string _copyCommand;
 
@@ -64,6 +65,8 @@ namespace BmwDeepObd.Pro
             _textToken = FindViewById<TextView>(Resource.Id.mcpToken);
             _textCommand = FindViewById<TextView>(Resource.Id.mcpCommand);
             _textLog = FindViewById<TextView>(Resource.Id.mcpLog);
+            _textBattery = FindViewById<TextView>(Resource.Id.mcpBattery);
+            FindViewById<Button>(Resource.Id.mcpBatterySettings).Click += (sender, args) => OpenBatterySettings();
 
             _switchEnabled.CheckedChange += (sender, args) =>
             {
@@ -287,6 +290,39 @@ namespace BmwDeepObd.Pro
             }
         }
 
+        private bool IsBatteryUnrestricted()
+        {
+            try
+            {
+                return GetSystemService(PowerService) is Android.OS.PowerManager powerManager && powerManager.IsIgnoringBatteryOptimizations(PackageName);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        private void OpenBatterySettings()
+        {
+            try
+            {
+                // the app details hold the battery usage (Unrestricted / Optimized / Restricted)
+                Intent intent = new Intent(Android.Provider.Settings.ActionApplicationDetailsSettings, Android.Net.Uri.Parse("package:" + PackageName));
+                StartActivity(intent);
+            }
+            catch (Exception)
+            {
+                try
+                {
+                    StartActivity(new Intent(Android.Provider.Settings.ActionIgnoreBatteryOptimizationSettings));
+                }
+                catch (Exception)
+                {
+                    // ignored
+                }
+            }
+        }
+
         private static string Command(string address, int port, string token)
         {
             return string.Format(CultureInfo.InvariantCulture,
@@ -352,6 +388,9 @@ namespace BmwDeepObd.Pro
 
                 _textAddresses.Text = sbAddresses.ToString();
                 _textToken.Text = _config.Token;
+                bool unrestricted = IsBatteryUnrestricted();
+                _textBattery.Text = GetString(unrestricted ? Resource.String.pro_mcp_battery_ok : Resource.String.pro_mcp_battery_optimized);
+                _textBattery.SetTextColor(ProCommon.GetColor(this, unrestricted ? Resource.Color.pro_ok_text : Resource.Color.pro_danger_text));
 
                 StringBuilder sbCommand = new StringBuilder();
                 sbCommand.Append(GetString(Resource.String.pro_mcp_client_local));

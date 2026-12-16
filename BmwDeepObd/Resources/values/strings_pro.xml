@@ -221,4 +221,10 @@
   <string name="pro_mcp_busy">The AI assistant is using the adapter. Try again when it is done.</string>
   <string name="pro_home_mcp">AI assistant (MCP)</string>
   <string name="pro_home_mcp_off">Off · tap to set up</string>
+  <string name="pro_mcp_background">Background</string>
+  <string name="pro_mcp_background_sub">The server keeps running with the screen off, while the phone is locked and while you use another app such as Termux. A notification shows that it runs.</string>
+  <string name="pro_mcp_battery">Battery usage of Deep OBD</string>
+  <string name="pro_mcp_battery_ok">Unrestricted: Android does not stop the server to save battery.</string>
+  <string name="pro_mcp_battery_optimized">Optimized: Android or the phone maker may stop the server after a long time in the background. Set the battery usage to Unrestricted.</string>
+  <string name="pro_mcp_battery_settings">Battery settings</string>
 </resources>
