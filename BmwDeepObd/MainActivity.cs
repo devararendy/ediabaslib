@@ -34,6 +34,7 @@ using AndroidX.ViewPager2.Widget;
 using Base62;
 using BmwDeepObd.Dialogs;
 using BmwDeepObd.FilePicker;
+using BmwDeepObd.Mcp;
 using BmwDeepObd.Pro;
 using BmwFileReader;
 using EdiabasLib;
@@ -405,7 +406,9 @@ namespace BmwDeepObd
                 Coding = ProCoding,
                 Settings = () => StartGlobalSettings(),
                 ChangeVehicle = () => StartXmlTool(),
+                Mcp = () => StartActivity(new Intent(this, typeof(ProMcpActivity))),
             });
+            McpServer.StateChanged += OnMcpStateChanged;
 
             StoreLastAppState(ActivityCommon.LastAppState.Init);
 
@@ -757,6 +760,7 @@ namespace BmwDeepObd
 #endif
             base.OnResume();
             _proHome?.InvalidateProfile();
+            StartMcpServerIfEnabled();
 
             if (CheckForegroundService((int)ActivityRequest.RequestServiceBusy))
             {
@@ -889,6 +893,7 @@ namespace BmwDeepObd
         protected override void OnDestroy()
         {
             base.OnDestroy();
+            McpServer.StateChanged -= OnMcpStateChanged;
 
             if (!UseCommService())
             {
@@ -2121,6 +2126,12 @@ namespace BmwDeepObd
 
         protected void ConnectAction(object sender, ConnectActionArgs connectActionArgs, int recursionLevel = 0)
         {
+            if (!IsCommActive() && McpTools.CallActive)
+            {   // the AI assistant uses the adapter
+                Toast.MakeText(this, Resource.String.pro_mcp_busy, ToastLength.Long)?.Show();
+                return;
+            }
+
             // stay on the dashboard when connecting from there, only the Live data tile opens the pages
             _proHomeRequested = !_proLiveDataPending && _proHome != null && _proHome.Visible;
             ConnectActionArgs.AutoConnectMode autoConnect = ConnectActionArgs.AutoConnectMode.None;
@@ -7352,6 +7363,7 @@ namespace BmwDeepObd
                 _proLiveDataPending = false;
             }
 
+            McpTools.CommSettings = GetProCommSettings();
             bool homeVisible = _proHome.Update(new ProHomeController.HomeState
             {
                 Interface = _activityCommon.SelectedInterface,
@@ -7443,6 +7455,40 @@ namespace BmwDeepObd
             }, 300);
         }
 
+        private void OnMcpStateChanged()
+        {
+            RunOnUiThread(() =>
+            {
+                if (!_activityDestroyed)
+                {
+                    _proHome?.UpdateMcpCard();
+                }
+            });
+        }
+
+        /// <summary>
+        /// The MCP server keeps running in its service, it is started again after the app was closed.
+        /// </summary>
+        private void StartMcpServerIfEnabled()
+        {
+            try
+            {
+                if (_instanceData != null && !string.IsNullOrEmpty(_instanceData.AppDataPath))
+                {
+                    McpTools.CommSettings = GetProCommSettings();
+                }
+
+                if (!McpServer.IsRunning && McpConfig.Load(this).Enabled)
+                {
+                    McpService.Start(this);
+                }
+            }
+            catch (Exception)
+            {
+                // ignored
+            }
+        }
+
         private ProCommon.CommSettings GetProCommSettings()
         {
             return new ProCommon.CommSettings
@@ -7465,6 +7511,12 @@ namespace BmwDeepObd
         {
             try
             {
+                if (McpTools.CallActive)
+                {
+                    Toast.MakeText(this, Resource.String.pro_mcp_busy, ToastLength.Long)?.Show();
+                    return;
+                }
+
                 if (DisconnectLiveDataFirst(() => StartProActivity(activityType, request)))
                 {
                     return;
