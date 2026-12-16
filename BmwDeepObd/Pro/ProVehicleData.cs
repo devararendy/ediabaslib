@@ -27,9 +27,9 @@ namespace BmwDeepObd.Pro
         private readonly Dictionary<string, List<string>> _jobListCache = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
 
         private static readonly string[] MileageGroups = { "D_KOMBI", "G_KOMBI", "D_CAS", "D_MOTOR", "G_MOTOR", "D_DSC", "D_EGS" };
-        private static readonly string[] MileageJobs = { "STATUS_KILOMETERSTAND", "KILOMETERSTAND_LESEN", "STATUS_KM_STAND", "STATUS_KILOMETER", "STATUS_GESAMTWEGSTRECKE", "STATUS_KM" };
-        private static readonly Regex MileageJobRegex = new Regex(@"^STATUS_.*(KILOMETER|KM_?STAND|WEGSTRECKE|GESAMT_?KM|_KM$)", RegexOptions.IgnoreCase);
-        private static readonly Regex MileageResultRegex = new Regex(@"(KILOMETER|KM_?STAND|WEGSTRECKE|(^|_)KM(_|$))", RegexOptions.IgnoreCase);
+        private static readonly string[] MileageJobs = { "STATUS_GLOBAL_KM", "STATUS_KILOMETERSTAND", "KILOMETERSTAND_LESEN", "STATUS_KM_STAND", "STATUS_KILOMETER", "STATUS_GESAMTWEGSTRECKE", "STATUS_KM" };
+        private static readonly Regex MileageJobRegex = new Regex(@"^STATUS_(?!.*WOCHEN).*(KILOMETER|KM_?STAND|WEGSTRECKE|GESAMT_?KM|GLOBAL_?KM|ABSOLUTER_GWSZ|_KM$)", RegexOptions.IgnoreCase);
+        private static readonly Regex MileageResultRegex = new Regex(@"(KILOMETER|KM_?STAND|WEGSTRECKE|GWSZ_(RAM|EEPROM|CAS|WERT|ANZEIGE)|(^|_)KM(_|$))", RegexOptions.IgnoreCase);
 
         private static readonly string[] BatteryGroups = { "D_MOTOR", "G_MOTOR", "D_CAS", "D_KOMBI" };
         private static readonly Regex BatteryJobRegex = new Regex(@"^STATUS_.*(UBATT|BATTERIESPANNUNG|BORDNETZSPANNUNG|KL_?30)", RegexOptions.IgnoreCase);
@@ -289,6 +289,29 @@ namespace BmwDeepObd.Pro
 
                 string distance = null;
                 string due = null;
+                if (prefix.Length == 0)
+                {   // CBS 4 record: RMMI_CBS_WERT remaining distance in RMMI_CBS_EINH units ("x 10 km"), ZIEL_MM/ZIEL_YY due date
+                    double? remaining = ProSession.GetDouble(resultDict, "RMMI_CBS_WERT");
+                    if (remaining.HasValue && remaining.Value > -32768 && remaining.Value < 100000)
+                    {
+                        double scale = 1;
+                        Match scaleMatch = Regex.Match(ProSession.GetString(resultDict, "RMMI_CBS_EINH") ?? string.Empty, @"x\s*(\d+)", RegexOptions.IgnoreCase);
+                        if (scaleMatch.Success && double.TryParse(scaleMatch.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out double factor))
+                        {
+                            scale = factor;
+                        }
+
+                        distance = FormatKm(remaining.Value * scale);
+                    }
+
+                    double? month = ProSession.GetDouble(resultDict, "ZIEL_MM_WERT");
+                    double? year = ProSession.GetDouble(resultDict, "ZIEL_YY_WERT");
+                    if (month is >= 1 and <= 12 && year is >= 0 and < 100)
+                    {
+                        due = string.Format(CultureInfo.InvariantCulture, "{0:00}/{1}", month.Value, 2000 + (int)year.Value);
+                    }
+                }
+
                 foreach (KeyValuePair<string, EdiabasNet.ResultData> entry in resultDict)
                 {
                     string key = entry.Key;
