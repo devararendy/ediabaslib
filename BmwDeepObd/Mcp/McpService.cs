@@ -84,6 +84,14 @@ namespace BmwDeepObd.Mcp
             }
 
             McpConfig config = McpConfig.Load(this);
+            if (!config.Enabled)
+            {   // restarted by Android after the user turned the server off
+                McpServer.Stop();
+                StopForegroundCompat();
+                StopSelf();
+                return Android.App.StartCommandResult.NotSticky;
+            }
+
             try
             {
                 ServiceCompat.StartForeground(this, NotificationId, BuildNotification(config), (int)Android.Content.PM.ForegroundService.TypeConnectedDevice);
@@ -111,7 +119,8 @@ namespace BmwDeepObd.Mcp
             }
 
             UpdateNotification();
-            return Android.App.StartCommandResult.NotSticky;
+            // Android starts the server again if it had to stop the app
+            return Android.App.StartCommandResult.Sticky;
         }
 
         public override IBinder OnBind(Intent intent)

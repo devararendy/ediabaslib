@@ -34,6 +34,20 @@
                 <TextView style="@style/ProMuted" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="@string/pro_mcp_intro" />
             </LinearLayout>
 
+            <!-- background -->
+            <TextView style="@style/ProLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:layout_marginStart="4dp" android:layout_marginBottom="6dp" android:text="@string/pro_mcp_background" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp"
+                android:background="@drawable/pro_card_bg">
+                <TextView style="@style/ProText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/pro_mcp_battery" />
+                <TextView android:id="@+id/mcpBattery" style="@style/ProMuted" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" />
+                <TextView style="@style/ProMuted" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/pro_mcp_background_sub" />
+                <Button android:id="@+id/mcpBatterySettings" style="@style/ProButtonOutline" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="@string/pro_mcp_battery_settings" />
+            </LinearLayout>
+
             <!-- connection -->
             <TextView style="@style/ProLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:layout_marginStart="4dp" android:layout_marginBottom="6dp" android:text="@string/pro_mcp_connection" />
             <LinearLayout

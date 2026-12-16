@@ -72,10 +72,34 @@ namespace BmwDeepObd.Mcp
             public string Group { get; set; }
         }
 
+        private static ProCommon.CommSettings _commSettings;
+        private static string _commSettingsKey;
+
         /// <summary>
         /// Communication settings of the app, updated by the main screen.
         /// </summary>
-        public static ProCommon.CommSettings CommSettings { get; set; }
+        public static ProCommon.CommSettings CommSettings => _commSettings;
+
+        /// <summary>
+        /// Sets the communication settings of the app and stores them when they changed.
+        /// </summary>
+        public static void UpdateCommSettings(Context context, ProCommon.CommSettings settings)
+        {
+            if (settings == null)
+            {
+                return;
+            }
+
+            string key = string.Join("|", settings.AppDataDir, settings.EcuDir, settings.BmwDir, settings.ConfigFile, settings.SimulationDir,
+                settings.Interface, settings.DeviceName, settings.DeviceAddress, settings.EnetIp, settings.ElmWifiIp, settings.DeepObdWifiIp,
+                ActivityCommon.SelectedManufacturer);
+            _commSettings = settings;
+            if (key != _commSettingsKey)
+            {
+                _commSettingsKey = key;
+                McpConfig.SaveCommSettings(context, settings);
+            }
+        }
 
         private static int _callActive;
 
@@ -166,14 +190,41 @@ namespace BmwDeepObd.Mcp
                 return new CallResult { Text = "Another call is still running, retry later.", Error = true };
             }
 
+            Android.OS.PowerManager.WakeLock wakeLock = null;
             try
             {
                 Interlocked.Exchange(ref _callActive, 1);
                 McpServer.NotifyStateChanged();
+                // keep the CPU awake for the whole call when the screen is off
+                try
+                {
+                    if (_context.GetSystemService(Context.PowerService) is Android.OS.PowerManager powerManager)
+                    {
+                        wakeLock = powerManager.NewWakeLock(Android.OS.WakeLockFlags.Partial, "DeepObd:McpCall");
+                        wakeLock?.Acquire(CallLockTimeoutMs);
+                    }
+                }
+                catch (Exception)
+                {
+                    wakeLock = null;
+                }
+
                 return Run(tool, arguments, config, client);
             }
             finally
             {
+                try
+                {
+                    if (wakeLock is { IsHeld: true })
+                    {
+                        wakeLock.Release();
+                    }
+                }
+                catch (Exception)
+                {
+                    // ignored
+                }
+
                 ProSession session = _currentSession;
                 _currentSession = null;
                 session?.Dispose();
@@ -294,9 +345,28 @@ namespace BmwDeepObd.Mcp
             return list;
         }
 
+        /// <summary>
+        /// After Android restarted the service the main screen has not run yet: use the stored settings.
+        /// </summary>
+        private ProCommon.CommSettings CurrentSettings()
+        {
+            ProCommon.CommSettings settings = _commSettings;
+            if (settings == null)
+            {
+                settings = McpConfig.LoadCommSettings(_context, out ActivityCommon.ManufacturerType manufacturer);
+                if (settings != null)
+                {
+                    ActivityCommon.SelectedManufacturer = manufacturer;
+                    _commSettings = settings;
+                }
+            }
+
+            return settings;
+        }
+
         private ProCommon.CommSettings GetSettings()
         {
-            ProCommon.CommSettings settings = CommSettings;
+            ProCommon.CommSettings settings = CurrentSettings();
             if (settings == null)
             {
                 throw new ToolException("Deep OBD is not ready: open the app once so that it loads the configuration.");
@@ -644,7 +714,7 @@ namespace BmwDeepObd.Mcp
 
         private JsonNode GetStatus(JsonObject args, McpConfig config, string client)
         {
-            ProCommon.CommSettings settings = CommSettings;
+            ProCommon.CommSettings settings = CurrentSettings();
             JsonObject status = new JsonObject
             {
                 ["manufacturer"] = ActivityCommon.SelectedManufacturer.ToString(),
