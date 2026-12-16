@@ -39,6 +39,8 @@ namespace BmwDeepObd.Pro
             Testing,
             Ok,
             Failed,
+            // the control unit answered, but does not have the jobs of this function: testing again does not help
+            NotSupported,
         }
 
         private ProCommon.CommSettings _settings;
@@ -501,6 +503,12 @@ namespace BmwDeepObd.Pro
                     colorRes = Resource.Color.pro_danger;
                     title = GetString(Resource.String.pro_comm_failed);
                     break;
+
+                case CommState.NotSupported:
+                    iconRes = Resource.Drawable.pro_ic_warning;
+                    colorRes = Resource.Color.pro_accent;
+                    title = GetString(Resource.String.pro_comm_unsupported);
+                    break;
             }
 
             string sub = _commMessage;
@@ -517,6 +525,13 @@ namespace BmwDeepObd.Pro
         {
             if (CurrentStep != StepType.Check)
             {
+                return;
+            }
+
+            if (_commState == CommState.NotSupported)
+            {
+                _primaryButton.Text = GetString(Resource.String.pro_back);
+                _primaryButton.Enabled = true;
                 return;
             }
 
@@ -697,6 +712,12 @@ namespace BmwDeepObd.Pro
             switch (CurrentStep)
             {
                 case StepType.Check:
+                    if (_commState == CommState.NotSupported)
+                    {
+                        Finish();
+                        return;
+                    }
+
                     if (_commState != CommState.Ok)
                     {
                         TestCommunication();
@@ -784,6 +805,7 @@ namespace BmwDeepObd.Pro
             Thread thread = new Thread(() =>
             {
                 bool ok = false;
+                bool notSupported = false;
                 string message = null;
                 string voltage = null;
                 List<ProServiceCatalog.ResolvedJob> supported = new List<ProServiceCatalog.ResolvedJob>();
@@ -834,6 +856,7 @@ namespace BmwDeepObd.Pro
 
                             if (supported.Count == 0)
                             {
+                                notSupported = needsArgs.Count == 0;
                                 message = needsArgs.Count > 0
                                     ? string.Format(GetString(Resource.String.pro_ista_needs_args), needsArgs.Count)
                                     : string.Format(GetString(Resource.String.pro_comm_missing_jobs), missingVariant ?? firstEcu.Sgbd,
@@ -865,7 +888,11 @@ namespace BmwDeepObd.Pro
                     _supportedJobs = supported;
                     _needsArgsJobs = needsArgs;
                     _variant = missingVariant;
-                    _commState = ok ? CommState.Ok : CommState.Failed;
+                    _commState = ok ? CommState.Ok : notSupported ? CommState.NotSupported : CommState.Failed;
+                    if ((ok || notSupported) && !_function.IsIsta)
+                    {
+                        ProServiceActivity.SetFunctionSupport(_settings.ConfigFile, _function.Id, ok, missingVariant);
+                    }
                     _commMessage = message;
                     if (!string.IsNullOrEmpty(voltage))
                     {
