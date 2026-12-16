@@ -33,6 +33,7 @@ namespace BmwDeepObd.Pro
             public Action Coding { get; set; }
             public Action Settings { get; set; }
             public Action ChangeVehicle { get; set; }
+            public Action Mcp { get; set; }
         }
 
         private readonly AppCompatActivity _activity;
@@ -81,6 +82,7 @@ namespace BmwDeepObd.Pro
             Bind(Resource.Id.homeTileSettings, () => _actions.Settings?.Invoke());
             Bind(Resource.Id.homeVehicleChange, () => _actions.ChangeVehicle?.Invoke());
             Bind(Resource.Id.homeFaultBanner, () => _actions.Diagnose?.Invoke());
+            Bind(Resource.Id.homeMcpCard, () => _actions.Mcp?.Invoke());
         }
 
         public bool Visible => _root.Visibility == ViewStates.Visible;
@@ -115,6 +117,7 @@ namespace BmwDeepObd.Pro
             _appDataDir = state.AppDataDir;
             UpdateChip(state);
             UpdateLiveTile(state);
+            UpdateMcpCard();
             UpdateVehicle(state);
             UpdateStats(state.ConfigFile);
             return true;
@@ -133,6 +136,35 @@ namespace BmwDeepObd.Pro
 
             liveSub.Text = _activity.GetString(state.CommActive ? Resource.String.pro_tile_live_connected : Resource.String.pro_tile_live_sub);
             liveSub.SetTextColor(ProCommon.GetColor(_activity, state.CommActive ? Resource.Color.pro_ok_text : Resource.Color.pro_muted));
+        }
+
+        /// <summary>
+        /// State of the MCP server for AI assistants.
+        /// </summary>
+        public void UpdateMcpCard()
+        {
+            TextView mcpSub = _root.FindViewById<TextView>(Resource.Id.homeMcpSub);
+            if (mcpSub == null)
+            {
+                return;
+            }
+
+            Mcp.McpServer server = Mcp.McpServer.Instance;
+            if (server == null)
+            {
+                mcpSub.Text = _activity.GetString(Resource.String.pro_home_mcp_off);
+                mcpSub.SetTextColor(ProCommon.GetColor(_activity, Resource.Color.pro_muted));
+                return;
+            }
+
+            string text = string.Format(_activity.GetString(Resource.String.pro_mcp_status_running), Mcp.McpService.AddressText(server.Config));
+            if (Mcp.McpTools.CallActive)
+            {
+                text += " · " + _activity.GetString(Resource.String.pro_mcp_status_busy);
+            }
+
+            mcpSub.Text = text;
+            mcpSub.SetTextColor(ProCommon.GetColor(_activity, Resource.Color.pro_ok_text));
         }
 
         private void UpdateChip(HomeState state)
