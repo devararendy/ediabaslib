@@ -39,6 +39,8 @@ namespace BmwDeepObd.Pro
             Testing,
             Ok,
             Failed,
+            // the control unit answered, but does not have the jobs of this function: testing again does not help
+            NotSupported,
         }
 
         private ProCommon.CommSettings _settings;
@@ -132,6 +134,7 @@ namespace BmwDeepObd.Pro
 
                 case ProServiceCatalog.FlowType.Single:
                 case ProServiceCatalog.FlowType.Procedure:
+                case ProServiceCatalog.FlowType.Actuator:
                     _steps.Add(StepType.Confirm);
                     break;
             }
@@ -501,6 +504,12 @@ namespace BmwDeepObd.Pro
                     colorRes = Resource.Color.pro_danger;
                     title = GetString(Resource.String.pro_comm_failed);
                     break;
+
+                case CommState.NotSupported:
+                    iconRes = Resource.Drawable.pro_ic_warning;
+                    colorRes = Resource.Color.pro_accent;
+                    title = GetString(Resource.String.pro_comm_unsupported);
+                    break;
             }
 
             string sub = _commMessage;
@@ -517,6 +526,13 @@ namespace BmwDeepObd.Pro
         {
             if (CurrentStep != StepType.Check)
             {
+                return;
+            }
+
+            if (_commState == CommState.NotSupported)
+            {
+                _primaryButton.Text = GetString(Resource.String.pro_back);
+                _primaryButton.Enabled = true;
                 return;
             }
 
@@ -591,8 +607,8 @@ namespace BmwDeepObd.Pro
                 return jobs;
             }
 
-            if (_function.IsIsta)
-            {   // all steps of the ISTA procedure, in the order of the database
+            if (_function.IsIsta || _function.Flow == ProServiceCatalog.FlowType.Actuator)
+            {   // all steps, in their order
                 return new List<ProServiceCatalog.ResolvedJob>(_supportedJobs);
             }
 
@@ -697,6 +713,12 @@ namespace BmwDeepObd.Pro
             switch (CurrentStep)
             {
                 case StepType.Check:
+                    if (_commState == CommState.NotSupported)
+                    {
+                        Finish();
+                        return;
+                    }
+
                     if (_commState != CommState.Ok)
                     {
                         TestCommunication();
@@ -784,12 +806,14 @@ namespace BmwDeepObd.Pro
             Thread thread = new Thread(() =>
             {
                 bool ok = false;
+                bool notSupported = false;
                 string message = null;
                 string voltage = null;
                 List<ProServiceCatalog.ResolvedJob> supported = new List<ProServiceCatalog.ResolvedJob>();
                 List<ProServiceCatalog.ResolvedJob> needsArgs = new List<ProServiceCatalog.ResolvedJob>();
                 string missingVariant = null;
                 bool isIsta = _function.IsIsta;
+                ProServiceCatalog.FlowType flow = _function.Flow;
                 try
                 {
                     VehicleProfile.EcuEntry firstEcu = jobs.Select(x => x.Ecu).FirstOrDefault();
@@ -832,8 +856,14 @@ namespace BmwDeepObd.Pro
                                 supported.Add(job);
                             }
 
+                            if (flow == ProServiceCatalog.FlowType.Actuator && supported.Count < jobs.Count)
+                            {   // an actuator test needs its drive, read and end job
+                                supported.Clear();
+                            }
+
                             if (supported.Count == 0)
                             {
+                                notSupported = needsArgs.Count == 0;
                                 message = needsArgs.Count > 0
                                     ? string.Format(GetString(Resource.String.pro_ista_needs_args), needsArgs.Count)
                                     : string.Format(GetString(Resource.String.pro_comm_missing_jobs), missingVariant ?? firstEcu.Sgbd,
@@ -865,7 +895,11 @@ namespace BmwDeepObd.Pro
                     _supportedJobs = supported;
                     _needsArgsJobs = needsArgs;
                     _variant = missingVariant;
-                    _commState = ok ? CommState.Ok : CommState.Failed;
+                    _commState = ok ? CommState.Ok : notSupported ? CommState.NotSupported : CommState.Failed;
+                    if ((ok || notSupported) && !_function.IsIsta)
+                    {
+                        ProServiceActivity.SetFunctionSupport(_settings.ConfigFile, _function.Id, ok, missingVariant);
+                    }
                     _commMessage = message;
                     if (!string.IsNullOrEmpty(voltage))
                     {
@@ -1003,6 +1037,12 @@ namespace BmwDeepObd.Pro
 
             ProSession session = _session;
             ProServiceCatalog.FlowType flow = _function.Flow;
+            if (flow == ProServiceCatalog.FlowType.Actuator)
+            {
+                RunActuatorTest(session, jobs);
+                return;
+            }
+
             bool isIsta = _function.IsIsta;
             string functionTitle = FunctionTitle;
             Dictionary<string, string> labels = new Dictionary<string, string>(_jobLabels, StringComparer.OrdinalIgnoreCase);
@@ -1053,8 +1093,8 @@ namespace BmwDeepObd.Pro
                         if (!ok)
                         {
                             allOk = false;
-                            if (isIsta && !ProServiceCatalog.IsReadOnlyJob(job.Job) && jobIndex < jobs.Count - 1)
-                            {   // never continue writing after a failed write step
+                            if (isIsta && jobs.Skip(jobIndex + 1).Any(x => !ProServiceCatalog.IsReadOnlyJob(x.Job)))
+                            {   // never go on writing after a failed step: a failed read is often the check before the write
                                 log.Add(string.Format(GetString(Resource.String.pro_ista_stopped), jobs.Count - jobIndex - 1));
                                 break;
                             }
@@ -1113,6 +1153,134 @@ namespace BmwDeepObd.Pro
                 });
             });
             thread.Start();
+        }
+        private static readonly int[] ThrottleTargets = { 20, 50, 80, 20 };
+        private const int ThrottleTimeoutSec = 5;
+        private const int ThrottleSettleMs = 1500;
+        private const double ThrottleMinRange = 20;
+
+        /// <summary>
+        /// Drives the throttle to some positions and reads it back. The control is always ended, and the DME ends it
+        /// by itself after a short timeout if the connection is lost.
+        /// </summary>
+        private void RunActuatorTest(ProSession session, List<ProServiceCatalog.ResolvedJob> jobs)
+        {
+            ProServiceCatalog.ResolvedJob drive = jobs.FirstOrDefault(x => x.Id == ProServiceCatalog.ActuatorDrive);
+            ProServiceCatalog.ResolvedJob read = jobs.FirstOrDefault(x => x.Id == ProServiceCatalog.ActuatorRead);
+            ProServiceCatalog.ResolvedJob end = jobs.FirstOrDefault(x => x.Id == ProServiceCatalog.ActuatorEnd);
+            if (drive == null || read == null || end == null)
+            {
+                _running = false;
+                return;
+            }
+
+            Thread thread = new Thread(() =>
+            {
+                List<string> log = new List<string>();
+                List<double> positions = new List<double>();
+                bool allOk = true;
+
+                string ReadThrottle()
+                {
+                    List<Dictionary<string, EdiabasNet.ResultData>> readResults = session.RunJob(read.Ecu.Sgbd, read.Job, string.Empty);
+                    if (!ProSession.IsJobOk(readResults))
+                    {
+                        return null;
+                    }
+
+                    Dictionary<string, EdiabasNet.ResultData> values = readResults.Skip(1).FirstOrDefault() ?? new Dictionary<string, EdiabasNet.ResultData>();
+                    double? position = ProSession.GetDouble(values, "STAT_STAT_DK_WERT");
+                    double? volt1 = ProSession.GetDouble(values, "STAT_DKP_VOLT_WERT");
+                    double? volt2 = ProSession.GetDouble(values, "STAT_ADC2_DK_WERT");
+                    if (position.HasValue)
+                    {
+                        positions.Add(position.Value);
+                    }
+
+                    return string.Format(GetString(Resource.String.pro_throttle_values), Number(position), Number(volt1), Number(volt2));
+                }
+
+                try
+                {
+                    string baseline = ReadThrottle();
+                    if (baseline != null)
+                    {
+                        log.Add(string.Format(GetString(Resource.String.pro_throttle_baseline), baseline));
+                    }
+
+                    positions.Clear();
+                    foreach (int target in ThrottleTargets)
+                    {
+                        string args = string.Format(CultureInfo.InvariantCulture, "{0};{1}", target, ThrottleTimeoutSec);
+                        List<Dictionary<string, EdiabasNet.ResultData>> driveResults = session.RunJob(drive.Ecu.Sgbd, drive.Job, args);
+                        if (!ProSession.IsJobOk(driveResults))
+                        {
+                            allOk = false;
+                            log.Add(string.Format(GetString(Resource.String.pro_throttle_drive_failed), target, ProSession.JobStatus(driveResults) ?? "-"));
+                            break;
+                        }
+
+                        Thread.Sleep(ThrottleSettleMs);
+                        string values = ReadThrottle();
+                        log.Add(string.Format(GetString(Resource.String.pro_throttle_step), target, values ?? "-"));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    allOk = false;
+                    log.Add("✗ " + ProSession.ShortError(ex));
+                }
+                finally
+                {
+                    try
+                    {
+                        List<Dictionary<string, EdiabasNet.ResultData>> endResults = session.RunJob(end.Ecu.Sgbd, end.Job, string.Empty);
+                        if (ProSession.IsJobOk(endResults))
+                        {
+                            log.Add(GetString(Resource.String.pro_throttle_end_ok));
+                        }
+                        else
+                        {
+                            allOk = false;
+                            log.Add(string.Format(GetString(Resource.String.pro_throttle_end_failed), ProSession.JobStatus(endResults) ?? "-", ThrottleTimeoutSec));
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        allOk = false;
+                        log.Add(string.Format(GetString(Resource.String.pro_throttle_end_failed), ProSession.ShortError(ex), ThrottleTimeoutSec));
+                    }
+                }
+
+                if (allOk)
+                {
+                    double range = positions.Count >= 2 ? positions.Max() - positions.Min() : 0;
+                    bool moved = range >= ThrottleMinRange;
+                    allOk = moved;
+                    log.Add(string.Format(GetString(moved ? Resource.String.pro_throttle_moved : Resource.String.pro_throttle_not_moved), Number(range)));
+                }
+
+                RunOnUiThread(() =>
+                {
+                    if (_activityDestroyed)
+                    {
+                        return;
+                    }
+
+                    _running = false;
+                    _resultOk = allOk;
+                    _resultLog = log;
+                    _resultTitle = GetString(allOk ? Resource.String.pro_result_ok : Resource.String.pro_result_failed);
+                    _stepIndex = _steps.Count - 1;
+                    ShowStep();
+                });
+            });
+            thread.Start();
+        }
+
+        private static string Number(double? value)
+        {
+            return value.HasValue ? value.Value.ToString("0.#", CultureInfo.InvariantCulture) : "-";
         }
     }
 }
