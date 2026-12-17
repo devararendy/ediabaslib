@@ -240,4 +240,6 @@
   <string name="pro_mcp_battery_optimized">Optimized: Android or the phone maker may stop the server after a long time in the background. Set the battery usage to Unrestricted.</string>
   <string name="pro_mcp_battery_settings">Battery settings</string>
   <string name="pro_menu_disconnect_first">Disconnect first to change the configuration or the settings.</string>
+  <string name="pro_err_adapter_unreachable">Adapter not reachable ({0})</string>
+  <string name="pro_err_no_response">Control unit does not respond ({0})</string>
 </resources>
