@@ -186,6 +186,12 @@ LOG_FILE="$PROJECT_DIR/obj/build-dev.log"
 mkdir -p "$PROJECT_DIR/obj"
 info "Building $CONFIGURATION APK ($APP_ID), log: obj/build-dev.log"
 start_time=$(date +%s)
+# ReadyToRun needs a runtime pack that a plain restore does not fetch
+# (NETSDK1094), so the dev Release build skips it.
+EXTRA_PROPS=()
+if [ "$CONFIGURATION" = "Release" ]; then
+    EXTRA_PROPS+=(-p:PublishReadyToRun=false)
+fi
 if ! dotnet build "$PROJECT_FILE" \
         -c "$CONFIGURATION" \
         -f "$TARGET_FRAMEWORK" \
@@ -194,6 +200,7 @@ if ! dotnet build "$PROJECT_FILE" \
         -p:EmbedAssembliesIntoApk=true \
         -p:AndroidKeyStore=false \
         -p:AndroidSdkDirectory="$ANDROID_SDK" \
+        ${EXTRA_PROPS[@]+"${EXTRA_PROPS[@]}"} \
         > "$LOG_FILE" 2>&1; then
     grep -E ' error ' "$LOG_FILE" | sort -u | head -20 >&2 || true
     fail "Build failed, see $LOG_FILE"
