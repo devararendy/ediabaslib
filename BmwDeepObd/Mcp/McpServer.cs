@@ -145,6 +145,10 @@ namespace BmwDeepObd.Mcp
         private static readonly string[] SupportedProtocolVersions = { "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05" };
         private const int MaxHeaderSize = 32 * 1024;
         private const int MaxBodySize = 1024 * 1024;
+        private const int MaxClients = 16;
+        // a connection that has not shown the token yet is closed quickly
+        private const int UnauthenticatedTimeoutMs = 30000;
+        private const int AuthenticatedTimeoutMs = 300000;
         private const int MaxLogEntries = 60;
 
         /// <summary>
@@ -349,6 +353,20 @@ namespace BmwDeepObd.Mcp
 
                 lock (_clients)
                 {
+                    if (_clients.Count >= MaxClients)
+                    {
+                        try
+                        {
+                            client.Close();
+                        }
+                        catch (Exception)
+                        {
+                            // ignored
+                        }
+
+                        continue;
+                    }
+
                     _clients.Add(client);
                 }
 
@@ -387,15 +405,22 @@ namespace BmwDeepObd.Mcp
                 }
 
                 client.NoDelay = true;
-                client.ReceiveTimeout = 300000;
+                client.ReceiveTimeout = UnauthenticatedTimeoutMs;
                 using NetworkStream stream = client.GetStream();
                 BufferedStream input = new BufferedStream(stream);
+                bool authenticated = false;
                 while (!_stopping)
                 {
                     HttpRequest request = ReadRequest(input);
                     if (request == null)
                     {
                         break;
+                    }
+
+                    if (!authenticated && TokenMatches(_config.Token, BearerToken(request)))
+                    {
+                        authenticated = true;
+                        client.ReceiveTimeout = AuthenticatedTimeoutMs;
                     }
 
                     bool keepAlive = !string.Equals(request.Version, "HTTP/1.0", StringComparison.OrdinalIgnoreCase) &&
@@ -611,6 +636,12 @@ namespace BmwDeepObd.Mcp
             WriteResponse(stream, status, reason, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(text ?? string.Empty), keepAlive, headers);
         }
 
+        private static string BearerToken(HttpRequest request)
+        {
+            string auth = request.Header("Authorization") ?? string.Empty;
+            return auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? auth.Substring(7).Trim() : null;
+        }
+
         private static bool TokenMatches(string expected, string actual)
         {
             if (string.IsNullOrEmpty(expected) || string.IsNullOrEmpty(actual))
@@ -653,9 +684,7 @@ namespace BmwDeepObd.Mcp
                 return;
             }
 
-            string auth = request.Header("Authorization") ?? string.Empty;
-            string token = auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? auth.Substring(7).Trim() : null;
-            if (!TokenMatches(_config.Token, token))
+            if (!TokenMatches(_config.Token, BearerToken(request)))
             {
                 AddLog(remote, "Rejected request: missing or wrong token", true);
                 WriteText(stream, 401, "Unauthorized", "Missing or wrong bearer token\n", keepAlive,

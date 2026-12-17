@@ -218,6 +218,7 @@ namespace BmwDeepObd.Pro
 
             _running = true;
             _stopRequested = false;
+            _session.ResetAbort();
             _scanTime = DateTime.Now;
             UpdateDisplay();
 
