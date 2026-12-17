@@ -6,9 +6,9 @@ using BmwFileReader;
 namespace BmwDeepObd.Pro
 {
     /// <summary>
-    /// Curated list of service functions. The ECU jobs are never hard coded:
-    /// each function is resolved against the ISTA service database (ServiceData.zip) and
-    /// against the control units that the configuration generator found in the vehicle.
+    /// Curated list of service functions. The ECU jobs are resolved against the ISTA service database (ServiceData.zip)
+    /// and against the control units that the configuration generator found in the vehicle.
+    /// Actuator tests are not in the database: they use fixed engine jobs, which the function screen checks on the control unit.
     /// </summary>
     public static class ProServiceCatalog
     {
@@ -28,7 +28,13 @@ namespace BmwDeepObd.Pro
             Single,
             Status,
             Procedure,
+            // drives an actuator in steps, reads it back and always ends the control
+            Actuator,
         }
+
+        public const string ActuatorDrive = "drive";
+        public const string ActuatorRead = "read";
+        public const string ActuatorEnd = "end";
 
         public class JobMatch
         {
@@ -256,6 +262,14 @@ namespace BmwDeepObd.Pro
             },
             new ServiceFunction
             {
+                Id = "throttle_test", TitleRes = Resource.String.pro_fn_throttle_test, SubTitleRes = Resource.String.pro_fn_throttle_test_sub,
+                IconRes = Resource.Drawable.pro_ic_speed, Category = Category.Engine, Flow = FlowType.Actuator,
+                // engine control unit (DME): drive the throttle, read its sensors, end the control
+                Matches = { new JobMatch("STEUERN_DK"), new JobMatch("STATUS_DKP_VOLT"), new JobMatch("STEUERN_ENDE_DK") },
+                WarningRes = Resource.String.pro_warn_throttle_test,
+            },
+            new ServiceFunction
+            {
                 Id = "steering", TitleRes = Resource.String.pro_fn_steering, SubTitleRes = Resource.String.pro_fn_steering_sub,
                 IconRes = Resource.Drawable.pro_ic_steering, Category = Category.Chassis, Flow = FlowType.Single,
                 Matches = { new JobMatch("LENKWINKEL_DSC_ABGLEICHEN"), new JobMatch("ABGLEICH_LENKWINKELSENSOR_RUECKSETZEN") },
@@ -380,6 +394,11 @@ namespace BmwDeepObd.Pro
                 return new List<ResolvedJob>();
             }
 
+            if (function.Flow == FlowType.Actuator)
+            {
+                return ResolveActuator(function, profile);
+            }
+
             if (function.Flow == FlowType.Cbs)
             {
                 List<ResolvedJob> cbsJobs = ResolveCbs(infoData, profile);
@@ -403,6 +422,28 @@ namespace BmwDeepObd.Pro
 
                 return null;
             }).ToList();
+        }
+
+        /// <summary>
+        /// Actuator test on the engine control unit: drive, read and end job, in this order of the matches.
+        /// </summary>
+        private static List<ResolvedJob> ResolveActuator(ServiceFunction function, VehicleProfile profile)
+        {
+            List<ResolvedJob> jobs = new List<ResolvedJob>();
+            VehicleProfile.EcuEntry ecu = profile.EcuList.FirstOrDefault(x => string.Equals(x.GroupSgbd, "D_MOTOR", StringComparison.OrdinalIgnoreCase)) ??
+                                          profile.EcuList.FirstOrDefault(x => x.Name.StartsWith("DME", StringComparison.OrdinalIgnoreCase));
+            if (ecu == null || function.Matches.Count < 3)
+            {
+                return jobs;
+            }
+
+            string[] ids = { ActuatorDrive, ActuatorRead, ActuatorEnd };
+            for (int i = 0; i < ids.Length; i++)
+            {
+                jobs.Add(new ResolvedJob(ids[i], ecu, ecu.GroupSgbd, function.Matches[i].Job, string.Empty, null));
+            }
+
+            return jobs;
         }
 
         /// <summary>
