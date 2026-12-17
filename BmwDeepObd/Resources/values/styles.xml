@@ -12,7 +12,7 @@
     <item name="android:colorBackground">@color/pro_bg</item>
     <item name="android:windowBackground">@color/pro_bg</item>
     <item name="colorBackgroundFloating">@color/pro_surface</item>
-    <item name="android:textColorPrimary">@color/pro_text</item>
+    <item name="android:textColorPrimary">@color/pro_text_primary</item>
     <item name="android:textColorSecondary">@color/pro_muted</item>
     <item name="android:statusBarColor">@color/pro_bg</item>
     <item name="android:navigationBarColor">@color/pro_bg</item>
@@ -44,7 +44,7 @@
     <item name="android:colorBackground">@color/pro_bg</item>
     <item name="android:windowBackground">@color/pro_bg</item>
     <item name="colorBackgroundFloating">@color/pro_surface</item>
-    <item name="android:textColorPrimary">@color/pro_text</item>
+    <item name="android:textColorPrimary">@color/pro_text_primary</item>
     <item name="android:textColorSecondary">@color/pro_muted</item>
     <item name="android:statusBarColor">@color/pro_bg</item>
     <item name="android:windowLightStatusBar">true</item>
@@ -79,26 +79,26 @@
   <style name="ProPopup" parent="ThemeOverlay.AppCompat.Dark">
     <item name="android:colorBackground">@color/pro_surface</item>
     <item name="colorBackgroundFloating">@color/pro_surface</item>
-    <item name="android:textColorPrimary">@color/pro_text</item>
+    <item name="android:textColorPrimary">@color/pro_text_primary</item>
     <item name="colorAccent">@color/pro_accent</item>
   </style>
   <style name="ProAlertDialog" parent="Theme.AppCompat.Dialog.Alert">
     <item name="android:background">@color/pro_surface</item>
     <item name="colorAccent">@color/pro_accent</item>
-    <item name="android:textColorPrimary">@color/pro_text</item>
+    <item name="android:textColorPrimary">@color/pro_text_primary</item>
     <item name="android:textColorSecondary">@color/pro_muted</item>
     <item name="colorControlActivated">@color/pro_accent</item>
   </style>
   <style name="ProPopupLight" parent="ThemeOverlay.AppCompat.Light">
     <item name="android:colorBackground">@color/pro_surface</item>
     <item name="colorBackgroundFloating">@color/pro_surface</item>
-    <item name="android:textColorPrimary">@color/pro_text</item>
+    <item name="android:textColorPrimary">@color/pro_text_primary</item>
     <item name="colorAccent">@color/pro_accent</item>
   </style>
   <style name="ProAlertDialogLight" parent="Theme.AppCompat.Light.Dialog.Alert">
     <item name="android:background">@color/pro_surface</item>
     <item name="colorAccent">@color/pro_accent</item>
-    <item name="android:textColorPrimary">@color/pro_text</item>
+    <item name="android:textColorPrimary">@color/pro_text_primary</item>
     <item name="android:textColorSecondary">@color/pro_muted</item>
     <item name="colorControlActivated">@color/pro_accent</item>
   </style>
