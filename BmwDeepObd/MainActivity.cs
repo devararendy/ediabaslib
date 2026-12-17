@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -241,6 +241,8 @@ namespace BmwDeepObd
         private ProHomeController _proHome;
         private bool _proHomeRequested;
         private bool _proLiveDataPending;
+        private bool _proPagesShown;
+        private long _menuDisconnectHintTime;
         private HttpClient _httpClient;
         private Thread _errorEvalThread;
         private CustomProgressDialog _downloadProgress;
@@ -960,11 +962,23 @@ namespace BmwDeepObd
             }
         }
 
+        public override bool OnMenuOpened(int featureId, IMenu menu)
+        {
+            if (IsCommActive() && Stopwatch.GetTimestamp() - _menuDisconnectHintTime > Stopwatch.Frequency * 3)
+            {   // most menu items are disabled during the communication
+                _menuDisconnectHintTime = Stopwatch.GetTimestamp();
+                Toast.MakeText(this, Resource.String.pro_menu_disconnect_first, ToastLength.Short)?.Show();
+            }
+
+            return base.OnMenuOpened(featureId, menu);
+        }
+
         public override void OnBackPressedEvent()
         {
-            if (_proHome != null && !_proHome.Visible && IsCommActive())
-            {   // back from the live data pages to the dashboard, communication continues
-                _proHomeRequested = true;
+            if (_proHome != null && !_proHome.Visible)
+            {   // back from the live data pages to the dashboard, a running communication continues
+                _proHomeRequested = IsCommActive();
+                _proPagesShown = false;
                 UpdateDisplay();
                 return;
             }
@@ -7361,6 +7375,8 @@ namespace BmwDeepObd
             else
             {
                 _proLiveDataPending = false;
+                // remember the screen, after disconnecting it stays (the menu is usable again on the pages)
+                _proPagesShown = !_proHomeRequested;
             }
 
             McpTools.UpdateCommSettings(this, GetProCommSettings());
@@ -7369,7 +7385,7 @@ namespace BmwDeepObd
                 Interface = _activityCommon.SelectedInterface,
                 AdapterAvailable = _activityCommon.IsInterfaceAvailable(_instanceData.SimulationPath, true),
                 CommActive = commActive,
-                ShowHome = !commActive || _proHomeRequested,
+                ShowHome = commActive ? _proHomeRequested : !_proPagesShown,
                 ConfigFile = _instanceData.ConfigFileName,
                 AppDataDir = _instanceData.AppDataPath,
             });
