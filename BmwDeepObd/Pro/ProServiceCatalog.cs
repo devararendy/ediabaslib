@@ -6,9 +6,9 @@ using BmwFileReader;
 namespace BmwDeepObd.Pro
 {
     /// <summary>
-    /// Curated list of service functions. The ECU jobs are never hard coded:
-    /// each function is resolved against the ISTA service database (ServiceData.zip) and
-    /// against the control units that the configuration generator found in the vehicle.
+    /// Curated list of service functions. The ECU jobs are resolved against the ISTA service database (ServiceData.zip)
+    /// and against the control units that the configuration generator found in the vehicle.
+    /// Actuator tests are not in the database: they use fixed engine jobs, which the function screen checks on the control unit.
     /// </summary>
     public static class ProServiceCatalog
     {
@@ -28,7 +28,13 @@ namespace BmwDeepObd.Pro
             Single,
             Status,
             Procedure,
+            // drives an actuator in steps, reads it back and always ends the control
+            Actuator,
         }
+
+        public const string ActuatorDrive = "drive";
+        public const string ActuatorRead = "read";
+        public const string ActuatorEnd = "end";
 
         public class JobMatch
         {
@@ -111,6 +117,24 @@ namespace BmwDeepObd.Pro
         {
             "STEUERN", "START", "STOP", "RESET", "RUECKSETZ", "LOESCH", "SCHREIB", "PROGRAMM", "CODIER", "INIT",
             "ABGLEICH", "EINLERN", "ANLERN", "SETZEN", "KALIBR", "FLASH", "WRITE", "CLEAR", "AKTIV", "ANSTEUER", "SPEICHER",
+            "ERASE", "ENABLE", "DISABLE", "UNLOCK", "TEACH", "VERRIEGEL", "ENTRIEGEL", "UEBERNEHM",
+        };
+
+        /// <summary>
+        /// Words that mark a write when a part of the job name (between "_") starts with them, e.g. SET_MODE, PROG_..., SPERREN.
+        /// Matched per part, so OFFSET or BLOCK do not count.
+        /// </summary>
+        private static readonly string[] WriteWordStarts =
+        {
+            "SET", "SETZE", "PROG", "LOCK", "SPERR", "FREIGEB", "AENDER", "ERSETZ",
+        };
+
+        /// <summary>
+        /// EDIABAS virtual jobs: they only read the SGBD file and never talk to the control unit.
+        /// </summary>
+        private static readonly string[] VirtualJobs =
+        {
+            "_JOBS", "_JOBCOMMENTS", "_ARGUMENTS", "_RESULTS", "_VERSIONINFO", "_TABLE", "_TABLES",
         };
 
         /// <summary>
@@ -124,15 +148,27 @@ namespace BmwDeepObd.Pro
             }
 
             string name = job.Trim().ToUpperInvariant();
-            bool read = name.StartsWith("STATUS_") || name.StartsWith("IDENT") || name.StartsWith("LESEN") ||
-                        name.EndsWith("_LESEN") || name.Contains("_LESEN_") || name.StartsWith("_");
+            if (VirtualJobs.Contains(name))
+            {
+                return true;
+            }
+
+            // other jobs that start with "_" are internal or development jobs of the SGBD: never treated as read only
+            bool read = !name.StartsWith("_") &&
+                        (name.StartsWith("STATUS_") || name.StartsWith("IDENT") || name.StartsWith("LESEN") ||
+                         name.EndsWith("_LESEN") || name.Contains("_LESEN_"));
             if (!read)
             {
                 return false;
             }
 
             string withoutRead = name.Replace("LESEN", string.Empty);
-            return !WriteKeywords.Any(x => withoutRead.Contains(x));
+            if (WriteKeywords.Any(x => withoutRead.Contains(x)))
+            {
+                return false;
+            }
+
+            return !name.Split('_').Any(part => WriteWordStarts.Any(x => part.StartsWith(x, StringComparison.Ordinal)));
         }
 
         /// <summary>
@@ -223,6 +259,14 @@ namespace BmwDeepObd.Pro
                 IconRes = Resource.Drawable.pro_ic_speed, Category = Category.Engine, Flow = FlowType.Single,
                 Matches = { new JobMatch("INIT_DK_EINSTELLEN") },
                 WarningRes = Resource.String.pro_warn_throttle,
+            },
+            new ServiceFunction
+            {
+                Id = "throttle_test", TitleRes = Resource.String.pro_fn_throttle_test, SubTitleRes = Resource.String.pro_fn_throttle_test_sub,
+                IconRes = Resource.Drawable.pro_ic_speed, Category = Category.Engine, Flow = FlowType.Actuator,
+                // engine control unit (DME): drive the throttle, read its sensors, end the control
+                Matches = { new JobMatch("STEUERN_DK"), new JobMatch("STATUS_DKP_VOLT"), new JobMatch("STEUERN_ENDE_DK") },
+                WarningRes = Resource.String.pro_warn_throttle_test,
             },
             new ServiceFunction
             {
@@ -350,6 +394,11 @@ namespace BmwDeepObd.Pro
                 return new List<ResolvedJob>();
             }
 
+            if (function.Flow == FlowType.Actuator)
+            {
+                return ResolveActuator(function, profile);
+            }
+
             if (function.Flow == FlowType.Cbs)
             {
                 List<ResolvedJob> cbsJobs = ResolveCbs(infoData, profile);
@@ -373,6 +422,28 @@ namespace BmwDeepObd.Pro
 
                 return null;
             }).ToList();
+        }
+
+        /// <summary>
+        /// Actuator test on the engine control unit: drive, read and end job, in this order of the matches.
+        /// </summary>
+        private static List<ResolvedJob> ResolveActuator(ServiceFunction function, VehicleProfile profile)
+        {
+            List<ResolvedJob> jobs = new List<ResolvedJob>();
+            VehicleProfile.EcuEntry ecu = profile.EcuList.FirstOrDefault(x => string.Equals(x.GroupSgbd, "D_MOTOR", StringComparison.OrdinalIgnoreCase)) ??
+                                          profile.EcuList.FirstOrDefault(x => x.Name.StartsWith("DME", StringComparison.OrdinalIgnoreCase));
+            if (ecu == null || function.Matches.Count < 3)
+            {
+                return jobs;
+            }
+
+            string[] ids = { ActuatorDrive, ActuatorRead, ActuatorEnd };
+            for (int i = 0; i < ids.Length; i++)
+            {
+                jobs.Add(new ResolvedJob(ids[i], ecu, ecu.GroupSgbd, function.Matches[i].Job, string.Empty, null));
+            }
+
+            return jobs;
         }
 
         /// <summary>

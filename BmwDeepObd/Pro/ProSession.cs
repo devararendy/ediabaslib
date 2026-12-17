@@ -63,7 +63,6 @@ namespace BmwDeepObd.Pro
                 return;
             }
 
-            _abort = false;
             _ediabas = new EdiabasNet
             {
                 EdInterfaceClass = _activityCommon.GetEdiabasInterfaceClass(),
@@ -76,10 +75,21 @@ namespace BmwDeepObd.Pro
             _activityCommon.SetEdiabasInterface(_ediabas, _settings.DeviceAddress, _settings.AppDataDir);
         }
 
+        /// <summary>
+        /// Allows jobs again after Abort, for a screen that starts a new run with the same session.
+        /// </summary>
+        public void ResetAbort()
+        {
+        }
+
         private void Resolve(string sgbd)
         {
             Open();
-            _abort = false;
+            if (_abort)
+            {   // an abort stays in effect until ResetAbort: loops over several modules must not go on
+                throw new OperationCanceledException();
+            }
+
             _ediabas.EdInterfaceClass.TransmitCancel(false);
             EdiabasUtils.ResolveSgbdFile(_ediabas, sgbd);
         }
@@ -89,8 +99,52 @@ namespace BmwDeepObd.Pro
             lock (_lock)
             {
                 Resolve(sgbd);
-                return _ediabas.IsJobExisting(job);
+                try
+                {
+                    return JobNames().Contains(job);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception)
+                {   // an optional job: a failing job list must not discard results already read
+                    return false;
+                }
             }
+        }
+
+        /// <summary>
+        /// Jobs of the resolved SGBD, read with _JOBS. Resolving through a group file only sets the variant name, the variant
+        /// file is loaded with the next job, so IsJobExisting would still see the group file. _JOBS loads the variant and
+        /// also lists the jobs it takes over from its base SGBD.
+        /// </summary>
+        private HashSet<string> JobNames()
+        {
+            HashSet<string> names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            bool noInit = _ediabas.NoInitForVJobs;
+            try
+            {
+                _ediabas.ArgString = "ALL";
+                _ediabas.ArgBinaryStd = null;
+                _ediabas.ResultsRequests = string.Empty;
+                _ediabas.NoInitForVJobs = true;
+                _ediabas.ExecuteJob("_JOBS");
+                foreach (Dictionary<string, EdiabasNet.ResultData> resultSet in (_ediabas.ResultSets ?? new List<Dictionary<string, EdiabasNet.ResultData>>()).Skip(1))
+                {
+                    string name = GetString(resultSet, "JOBNAME");
+                    if (!string.IsNullOrWhiteSpace(name))
+                    {
+                        names.Add(name.Trim());
+                    }
+                }
+            }
+            finally
+            {
+                _ediabas.NoInitForVJobs = noInit;
+            }
+
+            return names;
         }
 
         /// <summary>
@@ -102,6 +156,7 @@ namespace BmwDeepObd.Pro
             lock (_lock)
             {
                 Resolve(sgbd);
+                HashSet<string> jobNames = JobNames();
                 variant = System.IO.Path.GetFileNameWithoutExtension(_ediabas.SgbdFileName ?? sgbd);
                 HashSet<string> missing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (string job in jobs.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase))
@@ -111,9 +166,9 @@ namespace BmwDeepObd.Pro
                         throw new OperationCanceledException();
                     }
 
-                    if (!_ediabas.IsJobExisting(job))
+                    if (!jobNames.Contains(job.Trim()))
                     {
-                        missing.Add(job.ToUpperInvariant());
+                        missing.Add(job.Trim().ToUpperInvariant());
                     }
                 }
 

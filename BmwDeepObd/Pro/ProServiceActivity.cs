@@ -41,6 +41,61 @@ namespace BmwDeepObd.Pro
         }
 
         private static readonly Dictionary<string, EcuCheck> EcuChecks = new Dictionary<string, EcuCheck>(StringComparer.OrdinalIgnoreCase);
+        // built-in functions the function screen found not supported by the control unit: key config|function, value variant
+        private static readonly Dictionary<string, string> UnsupportedFunctions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Called by the function screen after its check: the list then shows the function as not supported.
+        /// </summary>
+        public static void SetFunctionSupport(string configFile, string functionId, bool supported, string variant)
+        {
+            if (string.IsNullOrEmpty(functionId))
+            {
+                return;
+            }
+
+            lock (UnsupportedFunctions)
+            {
+                string key = (configFile ?? string.Empty) + "|" + functionId;
+                if (supported)
+                {
+                    UnsupportedFunctions.Remove(key);
+                }
+                else
+                {
+                    UnsupportedFunctions[key] = variant ?? string.Empty;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Variant of the control unit when a built-in function is known not to be supported, otherwise null.
+        /// Known from the function screen, or from a module check of the service list that misses all its jobs.
+        /// </summary>
+        private string UnsupportedVariant(ProServiceCatalog.ServiceFunction function, List<ProServiceCatalog.ResolvedJob> jobs)
+        {
+            lock (UnsupportedFunctions)
+            {
+                if (UnsupportedFunctions.TryGetValue((_settings.ConfigFile ?? string.Empty) + "|" + function.Id, out string variant))
+                {
+                    return variant;
+                }
+            }
+
+            string checkedVariant = null;
+            foreach (IGrouping<VehicleProfile.EcuEntry, ProServiceCatalog.ResolvedJob> ecuJobs in jobs.GroupBy(x => x.Ecu))
+            {
+                EcuCheck check = GetCheck(ecuJobs.Key);
+                if (check == null || !check.Responded || ecuJobs.Any(x => !check.Missing.Contains(x.Job)))
+                {
+                    return null;
+                }
+
+                checkedVariant ??= check.Variant;
+            }
+
+            return checkedVariant;
+        }
         private ActivityCommon _activityCommon;
         private ProSession _checkSession;
         private int _checksRunning;
@@ -103,6 +158,21 @@ namespace BmwDeepObd.Pro
             lock (EcuChecks)
             {
                 return EcuChecks.TryGetValue(CheckKey(ecu), out EcuCheck check) ? check : null;
+            }
+        }
+
+        /// <summary>
+        /// Opening a module checks it again: the ignition or the vehicle may have changed since the last check.
+        /// </summary>
+        private void ForgetCheck(VehicleProfile.EcuEntry ecu)
+        {
+            lock (EcuChecks)
+            {
+                string key = CheckKey(ecu);
+                if (EcuChecks.TryGetValue(key, out EcuCheck check) && !check.Running)
+                {
+                    EcuChecks.Remove(key);
+                }
             }
         }
 
@@ -327,10 +397,17 @@ namespace BmwDeepObd.Pro
                 string tag;
                 string sub;
                 bool available = jobs != null && jobs.Count > 0;
+                string unsupportedVariant = null;
                 if (!_loaded)
                 {
                     tag = "…";
                     sub = GetString(Resource.String.pro_service_loading);
+                }
+                else if (available && (unsupportedVariant = UnsupportedVariant(function, jobs)) != null)
+                {
+                    available = false;
+                    tag = "—";
+                    sub = string.Format(GetString(Resource.String.pro_ista_not_supported), unsupportedVariant);
                 }
                 else if (available)
                 {
@@ -344,7 +421,18 @@ namespace BmwDeepObd.Pro
                 }
 
                 View item = AddItem(function.IconRes, title, sub, tag, available || !_loaded);
-                item.Click += (sender, args) => OpenFunction(function, available);
+                string itemSub = sub;
+                bool itemAvailable = available;
+                item.Click += (sender, args) =>
+                {
+                    if (_loaded && !itemAvailable && unsupportedVariant != null)
+                    {
+                        Toast.MakeText(this, itemSub, ToastLength.Long)?.Show();
+                        return;
+                    }
+
+                    OpenFunction(function, itemAvailable);
+                };
             }
 
             if (_category == ProServiceCatalog.Category.All)
@@ -431,6 +519,7 @@ namespace BmwDeepObd.Pro
                     if (!_expandedEcus.Remove(ecu.Sgbd))
                     {
                         _expandedEcus.Add(ecu.Sgbd);
+                        ForgetCheck(ecu);
                         StartEcuCheck(ecu, groupFunctions.SelectMany(x => x.JobList).Select(JobName).ToList());
                     }
 
@@ -603,6 +692,11 @@ namespace BmwDeepObd.Pro
         protected override void OnActivityResult(int requestCode, Android.App.Result resultCode, Intent data)
         {
             base.OnActivityResult(requestCode, resultCode, data);
+            if (requestCode == RequestRun && _loaded && !_activityDestroyed)
+            {   // the function screen may have found a function not supported
+                BuildList();
+            }
+
             if (requestCode == RequestRun && resultCode == Android.App.Result.Ok && data != null &&
                 data.GetBooleanExtra(ProServiceRunActivity.ExtraCloseAll, false))
             {
