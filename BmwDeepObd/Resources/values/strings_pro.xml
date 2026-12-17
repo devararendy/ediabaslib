@@ -54,6 +54,8 @@
   <string name="pro_fn_gearbox_sub">Reset learned shift adaptations</string>
   <string name="pro_fn_throttle">Throttle adaptation</string>
   <string name="pro_fn_throttle_sub">Learn the throttle valve end positions</string>
+  <string name="pro_fn_throttle_test">Throttle actuator test</string>
+  <string name="pro_fn_throttle_test_sub">Open and close the throttle valve and read its sensors</string>
   <string name="pro_fn_steering">Steering angle reset</string>
   <string name="pro_fn_steering_sub">Calibrate the steering angle sensor</string>
   <string name="pro_fn_dpf">DPF regeneration status</string>
@@ -75,6 +77,15 @@
   <string name="pro_warn_battery">Only register a battery after it has really been replaced with a battery of the same type and capacity.</string>
   <string name="pro_warn_gearbox">Learned gearbox adaptations are deleted. Shift quality can be rough until the gearbox has learned again.</string>
   <string name="pro_warn_throttle">The engine must be off and the accelerator pedal must not be pressed during the adaptation.</string>
+  <string name="pro_warn_throttle_test">The throttle valve opens and closes several times. The engine must be off (the control unit refuses the test while it runs). Keep hands and tools away from the intake.</string>
+  <string name="pro_throttle_values">position {0} % · sensor {1} V / {2} V</string>
+  <string name="pro_throttle_baseline">Before the test: {0}</string>
+  <string name="pro_throttle_step">✓ Target {0} %: {1}</string>
+  <string name="pro_throttle_drive_failed">✗ Target {0} %: the control unit answered {1}</string>
+  <string name="pro_throttle_end_ok">✓ Throttle control returned to the engine control unit</string>
+  <string name="pro_throttle_end_failed">✗ Ending the throttle control failed ({0}). The control unit ends it by itself after {1} s; then switch the ignition off and on.</string>
+  <string name="pro_throttle_moved">The throttle follows the commands (range {0} %).</string>
+  <string name="pro_throttle_not_moved">The throttle did not follow the commands (range {0} %). Check the throttle valve and its wiring.</string>
   <string name="pro_warn_steering">Set the wheels straight ahead before calibrating. The vehicle must be stationary.</string>
   <string name="pro_step_check">Check</string>
   <string name="pro_step_select">Select</string>
