@@ -122,11 +122,7 @@ namespace BmwDeepObd
             {
                 lock (TranslatorLock)
                 {
-                    if (!_initialized)
-                    {
-                        MlKitContext.InitializeIfNeeded(Android.App.Application.Context);
-                        _initialized = true;
-                    }
+                    EnsureInitialized();
 
                     // closed again after the idle time, a following batch restarts the timer
                     _idleTimer ??= new System.Threading.Timer(state => CloseTranslator(), null, System.Threading.Timeout.InfiniteTimeSpan, System.Threading.Timeout.InfiniteTimeSpan);
@@ -192,6 +188,138 @@ namespace BmwDeepObd
             }
         }
 
+        /// <summary>
+        /// A downloaded language model. ML Kit offers no model version (RemoteModel.getModelHash is not available at runtime).
+        /// </summary>
+        public class ModelInfo
+        {
+            public ModelInfo(string language)
+            {
+                Language = language;
+            }
+
+            public string Language { get; }
+        }
+
+        /// <summary>
+        /// Returns the downloaded language models, null on error.
+        /// </summary>
+        public static List<ModelInfo> GetDownloadedModels(out string errorMessage)
+        {
+            errorMessage = null;
+            if (!HasConsent())
+            {
+                errorMessage = "No consent for the ML Kit data collection";
+                return null;
+            }
+
+            try
+            {
+                lock (TranslatorLock)
+                {
+                    EnsureInitialized();
+                    Java.Lang.Object result = TasksClass.Await(RemoteModelManager.Instance.GetDownloadedModels(Java.Lang.Class.FromType(typeof(TranslateRemoteModel))));
+                    List<ModelInfo> modelList = new List<ModelInfo>();
+                    Java.Util.ICollection modelSet = result != null ? Android.Runtime.Extensions.JavaCast<Java.Util.ICollection>(result) : null;
+                    Java.Lang.Object[] models = modelSet?.ToArray();
+                    if (models != null)
+                    {
+                        foreach (Java.Lang.Object item in models)
+                        {
+                            TranslateRemoteModel model = Android.Runtime.Extensions.JavaCast<TranslateRemoteModel>(item);
+                            if (!string.IsNullOrEmpty(model?.Language))
+                            {
+                                modelList.Add(new ModelInfo(model.Language));
+                            }
+                        }
+                    }
+
+                    modelList.Sort((a, b) => string.Compare(a.Language, b.Language, StringComparison.OrdinalIgnoreCase));
+                    return modelList;
+                }
+            }
+            catch (Exception ex)
+            {
+                errorMessage = EdiabasLib.EdiabasNet.GetExceptionText(ex);
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Downloads the models for German and the target language. A model that is already on the device
+        /// is replaced by a newer version if Google offers one (RemoteModelManager.download).
+        /// </summary>
+        public static bool UpdateModels(string targetLang, out string errorMessage)
+        {
+            errorMessage = null;
+            if (!HasConsent())
+            {
+                errorMessage = "No consent for the ML Kit data collection";
+                return false;
+            }
+
+            try
+            {
+                lock (TranslatorLock)
+                {
+                    EnsureInitialized();
+                    CloseTranslatorInternal();
+                    DownloadConditions conditions = new DownloadConditions.Builder().Build();
+                    foreach (string lang in new[] { TranslateLanguage.German, GetTargetLanguage(targetLang) })
+                    {
+                        TranslateRemoteModel model = new TranslateRemoteModel.Builder(lang).Build();
+                        TasksClass.Await(RemoteModelManager.Instance.Download(model, conditions));
+                    }
+
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                errorMessage = EdiabasLib.EdiabasNet.GetExceptionText(ex);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Deletes all downloaded translation models, they are downloaded again with the next translation.
+        /// </summary>
+        public static bool DeleteModels(out string errorMessage)
+        {
+            errorMessage = null;
+            List<ModelInfo> modelList = GetDownloadedModels(out errorMessage);
+            if (modelList == null)
+            {
+                return false;
+            }
+
+            try
+            {
+                lock (TranslatorLock)
+                {
+                    CloseTranslatorInternal();
+                    foreach (ModelInfo modelInfo in modelList)
+                    {
+                        string lang = modelInfo.Language;
+                        if (string.Compare(lang, TranslateLanguage.English, StringComparison.OrdinalIgnoreCase) == 0)
+                        {   // the English model is part of ML Kit and can't be deleted
+                            continue;
+                        }
+
+                        TranslateRemoteModel model = new TranslateRemoteModel.Builder(lang).Build();
+                        TasksClass.Await(RemoteModelManager.Instance.DeleteDownloadedModel(model));
+                    }
+
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                errorMessage = EdiabasLib.EdiabasNet.GetExceptionText(ex);
+                return false;
+            }
+        }
+
         public static void CloseTranslator()
         {
             lock (TranslatorLock)
@@ -200,7 +328,16 @@ namespace BmwDeepObd
             }
         }
 
-        private static ITranslator GetTranslator(string targetLang)
+        private static void EnsureInitialized()
+        {
+            if (!_initialized)
+            {
+                MlKitContext.InitializeIfNeeded(Android.App.Application.Context);
+                _initialized = true;
+            }
+        }
+
+        private static string GetTargetLanguage(string targetLang)
         {
             string mlKitTarget = null;
             if (!string.IsNullOrEmpty(targetLang))
@@ -212,6 +349,13 @@ namespace BmwDeepObd
             {
                 mlKitTarget = TranslateLanguage.English;
             }
+
+            return mlKitTarget;
+        }
+
+        private static ITranslator GetTranslator(string targetLang)
+        {
+            string mlKitTarget = GetTargetLanguage(targetLang);
 
             if (_translator != null && string.Compare(_translatorTargetLang, mlKitTarget, StringComparison.OrdinalIgnoreCase) == 0)
             {
