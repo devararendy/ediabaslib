@@ -293,12 +293,12 @@ namespace BmwDeepObd.Pro
             string firstLine = text.Split('\n')[0].Trim();
             if (firstLine.Contains("IFH_0018") || firstLine.Contains("IFH_0019") || firstLine.Contains("IFH_0056"))
             {
-                return "Adapter not reachable (" + firstLine.Replace("Error occurred: ", string.Empty) + ")";
+                return string.Format(Android.App.Application.Context.GetString(Resource.String.pro_err_adapter_unreachable), firstLine.Replace("Error occurred: ", string.Empty));
             }
 
             if (firstLine.Contains("IFH_0009") || firstLine.Contains("IFH_0010"))
             {
-                return "Control unit does not respond (" + firstLine.Replace("Error occurred: ", string.Empty) + ")";
+                return string.Format(Android.App.Application.Context.GetString(Resource.String.pro_err_no_response), firstLine.Replace("Error occurred: ", string.Empty));
             }
 
             return firstLine;
