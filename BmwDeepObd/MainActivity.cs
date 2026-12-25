@@ -7694,7 +7694,13 @@ namespace BmwDeepObd
                 // and the connection is closed again when the tour is finished
                 _autoTourConnectPending = true;
                 _autoTourDisconnectAtEnd = true;
+                _proLiveDataPending = true; // the tour is shown on the live data pages, not on the dashboard
                 ConnectAction(_connectButtonInfo.Button, new ConnectActionArgs(ConnectActionArgs.ConnectSource.Manual));
+            }
+            else
+            {
+                _proHomeRequested = false;
+                UpdateDisplay();
             }
         }
 
